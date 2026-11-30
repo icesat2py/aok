@@ -18,9 +18,8 @@ def estimate_solar_background(
 ) -> pd.DataFrame:
     """Estimate expected atmospheric background from the legacy rolling median.
 
-    Reuses ``apply_optional_solar_background_filter`` in
-    ``aok/core/kd_utils/data_processing.py``. The result is stored in
-    ``expected_solar_background`` on the photon table.
+    Reuses the legacy rolling-median solar-background calculation. The result is stored
+    in ``expected_solar_background`` on the photon table.
     """
     if solar_elevation_column not in photons.columns:
         msg = f"Expected column '{solar_elevation_column}' for solar background."
@@ -131,7 +130,7 @@ def filter_solar_background_photons(
         for position, photon_indices in enumerate(filtered_bins["photon_indices"]):
             indices = np.asarray(photon_indices, dtype=np.intp)
             indices = indices[keep.to_numpy(dtype=bool)[indices]]
-            filtered_bins.at[position, "photon_indices"] = indices
+            filtered_bins.loc[position, "photon_indices"] = indices
         return filtered_bins
 
     return photons.loc[keep]

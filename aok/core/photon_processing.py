@@ -25,8 +25,7 @@ def _single_sample(value: object) -> object:
 def geoidal_to_orthometric_ht(photons: pd.DataFrame) -> pd.DataFrame:
     """Add orthometric height in meters using the legacy geoid correction.
 
-    Refactors ``create_photon_dataframe`` in ``kd_utils/data_processing.py``;
-    retains its ``h_ph - geoid`` calculation for SlideRule dataframe input.
+    Retains the legacy ``h_ph - geoid`` correction for SlideRule dataframe input.
     """
     missing = {"h_ph", "geoid"}.difference(photons.columns)
     if missing:
@@ -185,8 +184,7 @@ def histogram_bin_photon_count(
     Histogram binning is computed here, not stored as per-photon bin indices.
     ``value_column`` and ``bin_edges`` can vary between calls, while the
     along-track grouping is reused.
-    This adapts the count grouping in ``get_sea_surface_height_*`` from
-    ``kd_utils/sea_photons_analysis.py``.
+    This provides the count grouping used by the modular surface stages.
     """
     bin_columns = [
         *TRACK_COLUMNS,

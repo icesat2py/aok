@@ -68,8 +68,7 @@ def fit_surface_peaks(
 ) -> pd.DataFrame:
     """Fit the surface Gaussian peak for each along-track bin.
 
-    Reuses ``get_sea_surface_height_adaptive`` in
-    ``aok/core/kd_utils/sea_photons_analysis.py``. Returns one row per
+    Reuses the legacy adaptive sea-surface fit. Returns one row per
     along-track bin with fitted surface height and sigma.
     """
     required = {"along_track_bin_index", "along_track_bin_start_m", *TRACK_COLUMNS}
@@ -222,7 +221,7 @@ def remove_surface_and_wave_photons(
                 & np.isfinite(surface_height)
                 & (heights < float(surface_height) - trim_depth)
             )
-            filtered_bins.at[position, "photon_indices"] = indices[bin_keep]
+            filtered_bins.loc[position, "photon_indices"] = indices[bin_keep]
         return filtered_bins
 
     return filtered.loc[keep]
@@ -252,8 +251,7 @@ def apply_refraction_correction(
 ) -> pd.DataFrame:
     """Apply the legacy Snell-based refraction geometry correction.
 
-    Reuses ``apply_optional_refraction_correction`` in
-    ``aok/core/kd_utils/bathy_processing.py``.
+    Reuses the legacy Snell-based refraction geometry correction.
     """
     required_photon = {
         *ALONG_TRACK_COLUMNS,
