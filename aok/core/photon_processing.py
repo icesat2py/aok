@@ -69,7 +69,7 @@ def filter_land_photons(
     The default GEBCO convention is supported by
     ``aok/tests/integration/kd_ref.csv``.
     """
-    return photons.loc[photons[land_mask_column].lt(0)].copy()
+    return photons.loc[photons[land_mask_column].lt(0)]
 
 
 def assign_along_track_bins(photons: pd.DataFrame, xbin: float) -> pd.DataFrame:

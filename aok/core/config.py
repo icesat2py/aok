@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 import yaml
@@ -28,6 +28,8 @@ class KdConfig(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True, extra="ignore")
 
+    workspace_path: str | Path | None = Field(default=None)
+    beam_strength: Literal["strong", "weak", "all"] = Field(default="strong")
     output_path: str | Path = Field(default="./results/")
     horizontal_res: int = Field(default=500)
     vertical_res: float = Field(default=0.25)
@@ -66,6 +68,7 @@ class KdConfig(BaseModel):
         default_factory=lambda: ["2025-08-21", "2025-08-22"]
     )
     atl03_version: str | None = None
+    atl24_version: str | None = None
     decay_zone_threshold: float = Field(default=0.0)
     kd_fit_method: str = Field(default="log_linear")
     generate_plots: bool = Field(default=False)
@@ -139,6 +142,12 @@ def get_args(config_path: str | Path | None = None) -> KdConfig:
     with config_path.open("r", encoding="utf-8") as fh:
         raw_config: dict[str, Any] = yaml.safe_load(fh) or {}
 
-    config = KdConfig(**raw_config)
+    allowed_keys = set(KdConfig.model_fields)
+    unknown_keys = sorted(set(raw_config).difference(allowed_keys))
+    if unknown_keys:
+        msg = f"Unknown config keys: {', '.join(unknown_keys)}"
+        raise ValueError(msg)
+
+    config = KdConfig(**raw_config).normalize()
     check_config_values(config)
     return config

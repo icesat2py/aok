@@ -77,8 +77,8 @@ def test_data_request_defaults():
     assert req.get_gebco is True
     assert req.need_shoreline is True
     assert req.need_jpl_temperature is False
-    assert req.version_atl03 is None
-    assert req.version_atl24 is None
+    assert req.atl03_version is None
+    assert req.atl24_version is None
     assert req.variables_atl03 is None
     assert req.variables_atl24 is None
     assert req.options == {}

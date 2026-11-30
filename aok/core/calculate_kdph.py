@@ -18,7 +18,7 @@ class CalculateKdph:
         self.config = config
 
     def find_decay_zone(self, histogram: pd.DataFrame) -> pd.DataFrame:
-        frame = histogram.copy().sort_values("zdepth")
+        frame = histogram.sort_values("zdepth")
         if self.config.decay_zone_threshold > 0:
             peak = float(frame["photon_counts"].max())
             if peak > 0:
@@ -166,7 +166,7 @@ class CalculateKdph:
         ) - pd.to_numeric(frame["orthometric_height_m"], errors="coerce")
 
         if bins_gdf is not None:
-            result_bins = bins_gdf.copy()
+            result_bins = bins_gdf
             peaks = surface_peaks.set_index([*TRACK_COLUMNS, "along_track_bin_index"])[
                 "surface_height_m"
             ]
@@ -234,7 +234,7 @@ class CalculateKdph:
                 zip((*TRACK_COLUMNS, "along_track_bin_index"), key_values, strict=True)
             )
             depths = pd.to_numeric(group["zdepth"], errors="coerce")
-            depths = depths[np.isfinite(depths) & (depths >= 0)].copy()
+            depths = depths[np.isfinite(depths) & (depths >= 0)]
             if depths.empty:
                 result: dict[str, object] = {
                     "kd": float("nan"),

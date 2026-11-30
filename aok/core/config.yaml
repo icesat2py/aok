@@ -9,6 +9,7 @@ temporal: ['2025-08-21', '2025-08-22']
 
 # atl03 version (optional)
 atl03_version: None
+atl24_version: None
 
 
 # Output files settings

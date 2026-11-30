@@ -127,11 +127,11 @@ def filter_solar_background_photons(
     keep = (~noisy) | (confidence >= config.solar_bg_min_signal_conf)
 
     if bins_gdf is not None:
-        filtered_bins = bins_gdf.copy()
+        filtered_bins = bins_gdf
         for position, photon_indices in enumerate(filtered_bins["photon_indices"]):
             indices = np.asarray(photon_indices, dtype=np.intp)
             indices = indices[keep.to_numpy(dtype=bool)[indices]]
             filtered_bins.at[position, "photon_indices"] = indices
         return filtered_bins
 
-    return photons.loc[keep].copy()
+    return photons.loc[keep]

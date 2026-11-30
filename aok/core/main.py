@@ -142,8 +142,16 @@ class AOKPipeline:
         logger.info("Starting Kd pipeline for %s", self.timestamp)
         logger.info("Output directory: %s", self.output_path)
 
+        west, south, east, north = self.args.spatial
+        polygon = [
+            {"lon": west, "lat": south},
+            {"lon": east, "lat": south},
+            {"lon": east, "lat": north},
+            {"lon": west, "lat": north},
+            {"lon": west, "lat": south},
+        ]
         request = DataRequest(
-            spatial=self.args.spatial,
+            spatial=polygon,
             date_range=(
                 str(self.args.temporal[0])[:10],
                 str(self.args.temporal[1])[:10],
@@ -152,6 +160,7 @@ class AOKPipeline:
             need_atl24=True,
             get_gebco=True,
             atl03_version=self.args.atl03_version,
+            atl24_version=self.args.atl24_version,
         )
         acquired = request.get_sliderule_data()
         photons = acquired.photons if isinstance(acquired, DataRequest) else acquired

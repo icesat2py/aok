@@ -8,8 +8,6 @@ import geopandas as gpd
 import pandas as pd
 from sliderule import sliderule
 
-# from aok.core.kd_utils.data_processing import
-
 logger = logging.getLogger(__name__)
 
 
@@ -62,9 +60,9 @@ class DataRequest:
 
     Product options
     ---------------
-    version_atl03
+    atl03_version
         Optional ATL03 product version.
-    version_atl24
+    atl24_version
         Optional ATL24 product version.
     atl24_fields
         Optional additional ATL24 fields.
@@ -99,8 +97,8 @@ class DataRequest:
     need_shoreline: bool = True
     need_jpl_temperature: bool = False
 
-    version_atl03: str | None = None
-    version_atl24: str | None = None
+    atl03_version: str | None = None
+    atl24_version: str | None = None
 
     atl24_fields: list[str] | None = None
 
@@ -115,7 +113,22 @@ class DataRequest:
 
     # TODO manage spatial input types (probably in config.py?)
     # to pass something predictable in to DataRequest (possibly use icepyx for this?)
-    def _sliderule_spatial_format(self) -> list:
+    def _sliderule_spatial_format(self) -> dict[str, list[dict[str, float]]] | list:
+        if isinstance(self.spatial, list) and all(
+            isinstance(point, dict) and "lon" in point and "lat" in point
+            for point in self.spatial
+        ):
+            return {"poly": self.spatial}
+        if isinstance(self.spatial, list) and len(self.spatial) == 4:
+            west, south, east, north = self.spatial
+            polygon = [
+                {"lon": west, "lat": north},
+                {"lon": east, "lat": north},
+                {"lon": east, "lat": south},
+                {"lon": west, "lat": south},
+                {"lon": west, "lat": north},
+            ]
+            return {"poly": polygon}
         return sliderule.toregion(source=self.spatial)
 
     def _sliderule_time_range(self) -> tuple[str, str]:
@@ -414,18 +427,26 @@ class DataRequest:
             raise ValueError(msg)
 
         beam_strength = self.beams or "strong"
+        valid_spots = pd.to_numeric(photon_df["spot"], errors="coerce")
+        if valid_spots.notna().sum() == 0:
+            return photon_df
 
         if beam_strength == "strong":
             spots = (1, 3, 5)
         elif beam_strength == "weak":
             spots = (2, 4, 6)
         elif beam_strength == "all":
-            return photon_df.copy()
+            return photon_df
         else:
             msg = f"beams must be None, 'strong', 'weak', or 'all'. Got: {self.beams!r}"
             raise ValueError(msg)
 
-        return pd.DataFrame(photon_df.loc[photon_df["spot"].isin(spots), :])
+        filtered = photon_df.loc[photon_df["spot"].isin(spots)]
+        if isinstance(photon_df, gpd.GeoDataFrame):
+            return gpd.GeoDataFrame(
+                filtered, geometry=photon_df.geometry.name, crs=photon_df.crs
+            )
+        return filtered
 
     def get_sliderule_data(self) -> gpd.GeoDataFrame | pd.DataFrame | None:
         """Acquire configured sources and return the combined photon dataframe."""
@@ -443,8 +464,13 @@ class DataRequest:
             if atl03_photons is None or atl03_photons.empty:
                 msg = "ATL03 is required but SlideRule returned no data."
                 raise ValueError(msg)
-            atl03_photons = self._filter_by_beam_strength(atl03_photons)
             self._require_fields("ATL03", atl03_photons, {"time_ns"})
+            self._require_fields(
+                "ATL09 background",
+                atl03_photons,
+                {"high_rate/backg_c"},
+            )
+            atl03_photons = self._filter_by_beam_strength(atl03_photons)
 
             self.products.append("ATL03")
             self.sources.append("sliderule")
@@ -455,11 +481,6 @@ class DataRequest:
                 "columns": list(atl03_photons.columns),
             }
 
-            self._require_fields(
-                "ATL09 background",
-                atl03_photons,
-                {"high_rate/backg_c"},
-            )
             self.products.append("ATL09")
             self.sources.append("sliderule")
             self.metadata["ATL09"] = {

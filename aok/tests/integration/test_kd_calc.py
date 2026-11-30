@@ -103,7 +103,8 @@ def kd_result(spatial_extent, temporal_extent):
     kd_args.temporal = temporal_extent
 
     # Run the Kd calculation pipeline
-    return aok.main.run_pipeline(kd_args)
+    result = aok.main.run_pipeline(kd_args)
+    return result["bins_gdf"]
 
 
 def test_kd_calculation(kd_result):
@@ -114,7 +115,7 @@ def test_kd_calculation(kd_result):
     assert len(result) > 0, "Pipeline returned empty results"
 
     # Verify expected columns are present
-    expected_columns = ["kd", "height", "reference_photon_lat", "reference_photon_lon"]
+    expected_columns = ["kd", "srcid", "gt", "spot", "along_track_bin_index"]
     for col in expected_columns:
         assert col in result.columns, f"Missing expected column: {col}"
 

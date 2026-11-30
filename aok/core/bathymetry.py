@@ -92,7 +92,7 @@ def histogram_quality_gate(
 
     diagnostics = pd.DataFrame(rows)
     if diagnostics.empty:
-        return photons.iloc[0:0].copy(), diagnostics
+        return photons.iloc[0:0], diagnostics
     accepted_keys = set(
         diagnostics.loc[diagnostics["hist_quality_accepted"]]
         .set_index(list(ALONG_TRACK_COLUMNS))
@@ -115,7 +115,7 @@ def apply_seabed_filter(
     if missing:
         raise ValueError(f"Seabed filtering requires: {sorted(missing)}")
 
-    frame = photons.copy()
+    frame = photons
     seabed = pd.Series(np.nan, index=frame.index, dtype=np.float64)
 
     if ATL24_SEABED_COLUMN in frame.columns:
@@ -145,7 +145,7 @@ def apply_seabed_filter(
     frame = frame.loc[
         frame["orthometric_height_m"].gt(frame["seafloor_height_m"])
         | frame["seafloor_height_m"].isna()
-    ].copy()
+    ]
 
     rows: list[dict[str, object]] = []
     for key, group in frame.groupby(
@@ -167,7 +167,7 @@ def apply_seabed_filter(
 
     diagnostics = pd.DataFrame(rows)
     if diagnostics.empty:
-        return frame.iloc[0:0].copy(), diagnostics
+        return frame.iloc[0:0], diagnostics
     accepted_keys = set(
         diagnostics.loc[diagnostics["shallow_seabed_accepted"]]
         .set_index(list(ALONG_TRACK_COLUMNS))
@@ -187,13 +187,14 @@ def histogram_quality_gate_bins(
     peaks = surface_peaks.set_index(list(ALONG_TRACK_COLUMNS))[
         [SURFACE_HEIGHT_COLUMN, "surface_sigma_m"]
     ]
-    result = bins_gdf.copy()
+    result = bins_gdf
 
     for position, row in result.iterrows():
         key = tuple(row[column] for column in ALONG_TRACK_COLUMNS)
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
         if key not in peaks.index or indices.size == 0:
             result.at[position, "hist_quality_accepted"] = False
+            result.at[position, "histogram_quality_accepted"] = False
             result.at[position, "hist_quality_reason"] = "insufficient_photons"
             result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
             continue
@@ -247,6 +248,7 @@ def histogram_quality_gate_bins(
         result.at[position, "hist_quality_ratio"] = float(ratio)
         result.at[position, "surface_sigma_m"] = sigma_value
         result.at[position, "hist_quality_accepted"] = bool(accepted)
+        result.at[position, "histogram_quality_accepted"] = bool(accepted)
         result.at[position, "hist_quality_reason"] = reason
         if not accepted:
             result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
@@ -265,7 +267,7 @@ def apply_seabed_filter_bins(
     if missing:
         raise ValueError(f"Seabed filtering requires: {sorted(missing)}")
 
-    result = bins_gdf.copy()
+    result = bins_gdf
     for position, row in result.iterrows():
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
         if indices.size == 0:
