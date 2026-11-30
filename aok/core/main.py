@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import argparse
+import json
 import logging
 from pathlib import Path
-import re
 from typing import Any
 
 import geopandas as gpd
@@ -42,32 +43,23 @@ logger = logging.getLogger(__name__)
 class AOKPipeline:
     """Config-driven Kd pipeline object for notebooks and CLI use."""
 
-    def __init__(self, args: KdConfig | Any):
-        self.workspace_path = getattr(args, "workspace_path", None)
-        if isinstance(args, KdConfig):
-            self.args = args
+    def __init__(self, args: KdConfig | dict[str, Any] | str | Path):
+        if isinstance(args, (str, Path)):
+            self.args = get_args(args)
         elif isinstance(args, dict):
-            self.args = KdConfig(**args)
-        elif hasattr(args, "__dict__"):
-            self.args = KdConfig(**vars(args))
-        else:
             self.args = KdConfig.model_validate(args)
+        else:
+            msg = "AOKPipeline requires KdConfig, dict, or config path"
+            raise TypeError(msg)
 
+        self.workspace_path = self.args.workspace_path
         output_path = Path(self.args.output_path)
         if not output_path.is_absolute() and self.workspace_path:
             output_path = Path(self.workspace_path) / output_path
         self.output_path = str(output_path)
         output_path.mkdir(parents=True, exist_ok=True)
 
-        self.timestamp = self._infer_timestamp()
         self.kdph = CalculateKdph(self.args)
-
-    def _infer_timestamp(self) -> str:
-        if hasattr(self.args, "atl03_file") and self.args.atl03_file:
-            match = re.search(r"ATL03_(\d{14})", str(self.args.atl03_file))
-            if match:
-                return match.group(1)
-        return "unknown"
 
     def process(self, photons: pd.DataFrame) -> dict[str, Any]:
         """Run ordered stages and return the photon and bin GeoDataFrames."""
@@ -138,8 +130,40 @@ class AOKPipeline:
             "bins_gdf": bins_gdf,
         }
 
+    def write_outputs(self, result: dict[str, Any]) -> dict[str, str]:
+        """Write notebook/CLI products and return their paths."""
+        output_dir = Path(self.output_path)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        bins_path = output_dir / "kd_results.csv"
+        photons_path = output_dir / "photon_table.csv"
+        metadata_path = output_dir / "run_metadata.json"
+
+        result["bins_gdf"].to_csv(bins_path, index=False)
+        photons_gdf = result["photons_gdf"]
+        if isinstance(photons_gdf, pd.DataFrame):
+            photons_gdf.to_csv(photons_path, index=False)
+        else:
+            pd.DataFrame().to_csv(photons_path, index=False)
+
+        metadata = {
+            "config": result["config"],
+            "products": result["products"],
+            "sources": result["sources"],
+            "metadata": result["metadata"],
+        }
+        metadata_path.write_text(
+            json.dumps(metadata, indent=2, default=str),
+            encoding="utf-8",
+        )
+        return {
+            "bins_gdf": str(bins_path),
+            "photons_gdf": str(photons_path),
+            "metadata": str(metadata_path),
+        }
+
     def run(self):
-        logger.info("Starting Kd pipeline for %s", self.timestamp)
+        logger.info("Starting Kd pipeline")
         logger.info("Output directory: %s", self.output_path)
 
         west, south, east, north = self.args.spatial
@@ -159,6 +183,7 @@ class AOKPipeline:
             need_atl03=True,
             need_atl24=True,
             get_gebco=True,
+            beams=self.args.beam_strength,
             atl03_version=self.args.atl03_version,
             atl24_version=self.args.atl24_version,
         )
@@ -174,8 +199,7 @@ class AOKPipeline:
             }
         )
 
-        return {
-            "timestamp": self.timestamp,
+        result = {
             "output_path": self.output_path,
             "config": self.args.model_dump(mode="json"),
             "products": request.products,
@@ -184,17 +208,23 @@ class AOKPipeline:
             "photons_gdf": processed["photons_gdf"],
             "bins_gdf": processed["bins_gdf"],
         }
+        result["output_files"] = self.write_outputs(result)
+        return result
 
 
-def run_pipeline(args: KdConfig | Any):
+def run_pipeline(
+    args: KdConfig | str | Path | dict[str, Any],
+) -> dict[str, Any]:
     """Library-facing API used by notebooks and tests."""
     return AOKPipeline(args).run()
 
 
 if __name__ == "__main__":
-    kd_args = get_args()
+    parser = argparse.ArgumentParser(description="Run the AOK Kd pipeline")
+    parser.add_argument("--config", type=Path, default=None)
+    cli_args = parser.parse_args()
     try:
-        run_pipeline(kd_args)
+        run_pipeline(get_args(cli_args.config))
     except Exception as exc:  # pragma: no cover - CLI guard only
         logger.error("An error occurred: %s", exc)
         raise

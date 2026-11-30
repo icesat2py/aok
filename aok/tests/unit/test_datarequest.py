@@ -466,7 +466,7 @@ def test_get_atl24_data_returns_none_when_product_is_empty(
     basic_request.date_range = ("2018-10-22", "2018-10-26")
     monkeypatch.setattr(
         "aok.core.datarequest.sliderule.run",
-        lambda api, params: pd.DataFrame(),
+        lambda _api, _params: pd.DataFrame(),
     )
 
     assert basic_request.get_atl24_data() is None
@@ -481,7 +481,7 @@ def test_get_sliderule_data_returns_atl03_when_atl24_is_unavailable(
     basic_request.get_gebco = False
     monkeypatch.setattr(
         "aok.core.datarequest.sliderule.init",
-        lambda url: None,
+        lambda _url: None,
     )
     monkeypatch.setattr(basic_request, "get_atl03_data", lambda: fake_atl03_photons)
     monkeypatch.setattr(basic_request, "get_atl24_data", lambda: None)

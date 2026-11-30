@@ -31,14 +31,13 @@ def get_region_by_name(name, sites=None):
     for site in sites["locations"]:
         if site["name"] == name:
             return site
-    raise KeyError(f"Region not found: {name}")
+    msg = f"Region not found: {name}"
+    raise KeyError(msg)
 
 
 def check_not_null(key):
     """Check if a configuration key is not null."""
-    if key is None or all(l is None for l in key):
-        return False
-    return True
+    return not (key is None or all(item is None for item in key))
 
 
 def get_bbox_shapely(lat, lon, buffer_deg) -> list:
@@ -52,8 +51,7 @@ def get_bbox_shapely(lat, lon, buffer_deg) -> list:
 @pytest.fixture
 def test_site_config():
     """Load and return test site configuration."""
-    site = get_region_by_name("cook_inlet_very_turbid_water")
-    return site
+    return get_region_by_name("cook_inlet_very_turbid_water")
 
 
 @pytest.fixture
@@ -66,7 +64,8 @@ def spatial_extent(test_site_config):
         return get_bbox_shapely(
             spatial["latlon"][0], spatial["latlon"][1], spatial["buffer"]
         )
-    raise ValueError("Missing spatial extent in test site config")
+    msg = "Missing spatial extent in test site config"
+    raise ValueError(msg)
 
 
 @pytest.fixture
@@ -82,7 +81,8 @@ def temporal_extent(test_site_config):
             test_site_config["dates"]["start"],
             test_site_config["dates"]["end"],
         ]
-    raise ValueError("Missing temporal inputs in test site config")
+    msg = "Missing temporal inputs in test site config"
+    raise ValueError(msg)
 
 
 @pytest.fixture

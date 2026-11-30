@@ -10,6 +10,10 @@ import yaml
 TEMPORAL_RANGE_LENGTH = 2
 PLACEHOLDER_DATE = datetime(2000, 1, 1)
 SPATIAL_BOUNDS_ERROR = "spatial bounds cannot be the zeroed default extent"
+SPATIAL_BOUNDS_LENGTH = 4
+SPATIAL_BOUNDS_LENGTH_ERROR = "spatial must contain west, south, east, north"
+SPATIAL_WEST_EAST_ERROR = "spatial west < east"
+SPATIAL_SOUTH_NORTH_ERROR = "spatial south < north"
 TEMPORAL_BOUNDS_ERROR = "temporal bounds cannot be the placeholder date range"
 HORIZONTAL_RES_ERROR = "horizontal_res must be positive"
 VERTICAL_RES_ERROR = "vertical_res must be positive"
@@ -17,6 +21,11 @@ SOLAR_ELEVATION_ERROR = "solar_elev_threshold must be at least 0 degrees"
 SOLAR_WINDOW_ERROR = "solar_bg_median_window_deg must be positive"
 SOLAR_MULTIPLIER_ERROR = "solar_bg_noise_multiplier must be positive"
 SOLAR_CONFIDENCE_ERROR = "solar_bg_min_signal_conf must be at least 0"
+HISTOGRAM_DEPTH_ERROR = "histogram_quality_depth_max_m must exceed depth_min_m"
+HISTOGRAM_REFERENCE_ERROR = (
+    "histogram_quality_reference_max_m must exceed reference_min_m"
+)
+MAXIMUM_KD_ERROR = "maximum_kd must exceed minimum_kd"
 
 
 class KdConfig(BaseModel):
@@ -91,10 +100,23 @@ class KdConfig(BaseModel):
         return self
 
 
+def _check_spatial_bounds(config: KdConfig) -> None:
+    if config.spatial == [0.0] * SPATIAL_BOUNDS_LENGTH:
+        raise ValueError(SPATIAL_BOUNDS_ERROR)
+
+    if len(config.spatial) != SPATIAL_BOUNDS_LENGTH:
+        raise ValueError(SPATIAL_BOUNDS_LENGTH_ERROR)
+
+    west, south, east, north = config.spatial
+    if west >= east:
+        raise ValueError(SPATIAL_WEST_EAST_ERROR)
+    if south >= north:
+        raise ValueError(SPATIAL_SOUTH_NORTH_ERROR)
+
+
 def check_config_values(config: KdConfig) -> None:
     """Minimal validation guardrails for the top-level config contract."""
-    if config.spatial == [0.0] * 4:
-        raise ValueError(SPATIAL_BOUNDS_ERROR)
+    _check_spatial_bounds(config)
 
     if len(config.temporal) == TEMPORAL_RANGE_LENGTH and all(
         item in (PLACEHOLDER_DATE, PLACEHOLDER_DATE.date().isoformat())
@@ -121,16 +143,14 @@ def check_config_values(config: KdConfig) -> None:
         raise ValueError(SOLAR_CONFIDENCE_ERROR)
 
     if config.histogram_quality_depth_max_m <= config.histogram_quality_depth_min_m:
-        raise ValueError("histogram_quality_depth_max_m must exceed depth_min_m")
+        raise ValueError(HISTOGRAM_DEPTH_ERROR)
     if (
         config.histogram_quality_reference_max_m
         <= config.histogram_quality_reference_min_m
     ):
-        raise ValueError(
-            "histogram_quality_reference_max_m must exceed reference_min_m"
-        )
+        raise ValueError(HISTOGRAM_REFERENCE_ERROR)
     if config.maximum_kd <= config.minimum_kd:
-        raise ValueError("maximum_kd must exceed minimum_kd")
+        raise ValueError(MAXIMUM_KD_ERROR)
 
 
 def get_args(config_path: str | Path | None = None) -> KdConfig:

@@ -19,7 +19,8 @@ def histogram_quality_gate(
     required = {*ALONG_TRACK_COLUMNS, "orthometric_height_m"}
     missing = required.difference(photons.columns)
     if missing:
-        raise ValueError(f"Histogram quality filtering requires: {sorted(missing)}")
+        msg = f"Histogram quality filtering requires: {sorted(missing)}"
+        raise ValueError(msg)
 
     frame = photons.merge(
         surface_peaks[[*ALONG_TRACK_COLUMNS, SURFACE_HEIGHT_COLUMN, "surface_sigma_m"]],
@@ -32,12 +33,11 @@ def histogram_quality_gate(
     ) - pd.to_numeric(frame["orthometric_height_m"], errors="coerce")
 
     rows: list[dict[str, object]] = []
-    for key, group in frame.groupby(
+    for group_key, group in frame.groupby(
         list(ALONG_TRACK_COLUMNS), sort=False, observed=True
     ):
-        if not isinstance(key, tuple):
-            key = (key,)
-        key_map = dict(zip(ALONG_TRACK_COLUMNS, key, strict=True))
+        key_tuple = group_key if isinstance(group_key, tuple) else (group_key,)
+        key_map = dict(zip(ALONG_TRACK_COLUMNS, key_tuple, strict=True))
         depths = pd.to_numeric(group["depth_below_surface_m"], errors="coerce")
         valid = depths[np.isfinite(depths)].to_numpy(dtype=np.float64)
         valid = valid[valid >= 0.0]
@@ -113,7 +113,8 @@ def apply_seabed_filter(
     required = {*ALONG_TRACK_COLUMNS, "orthometric_height_m"}
     missing = required.difference(photons.columns)
     if missing:
-        raise ValueError(f"Seabed filtering requires: {sorted(missing)}")
+        msg = f"Seabed filtering requires: {sorted(missing)}"
+        raise ValueError(msg)
 
     frame = photons
     seabed = pd.Series(np.nan, index=frame.index, dtype=np.float64)
@@ -138,9 +139,8 @@ def apply_seabed_filter(
     frame["seafloor_height_m"] = seabed
     frame["seabed_depth_m"] = -seabed
     if frame["seafloor_height_m"].notna().sum() == 0:
-        raise ValueError(
-            "Neither usable ATL24 bathymetry nor GEBCO seabed is available"
-        )
+        msg = "Neither usable ATL24 bathymetry nor GEBCO seabed is available"
+        raise ValueError(msg)
 
     frame = frame.loc[
         frame["orthometric_height_m"].gt(frame["seafloor_height_m"])
@@ -148,12 +148,11 @@ def apply_seabed_filter(
     ]
 
     rows: list[dict[str, object]] = []
-    for key, group in frame.groupby(
+    for group_key, group in frame.groupby(
         list(ALONG_TRACK_COLUMNS), sort=False, observed=True
     ):
-        if not isinstance(key, tuple):
-            key = (key,)
-        key_map = dict(zip(ALONG_TRACK_COLUMNS, key, strict=True))
+        key_tuple = group_key if isinstance(group_key, tuple) else (group_key,)
+        key_map = dict(zip(ALONG_TRACK_COLUMNS, key_tuple, strict=True))
         depth = float(pd.to_numeric(group["seabed_depth_m"], errors="coerce").median())
         accepted = bool(np.isfinite(depth) and depth >= config.minimum_seabed_depth_m)
         rows.append(
@@ -193,10 +192,10 @@ def histogram_quality_gate_bins(
         key = tuple(row[column] for column in ALONG_TRACK_COLUMNS)
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
         if key not in peaks.index or indices.size == 0:
-            result.at[position, "hist_quality_accepted"] = False
-            result.at[position, "histogram_quality_accepted"] = False
-            result.at[position, "hist_quality_reason"] = "insufficient_photons"
-            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+            result.loc[position, "hist_quality_accepted"] = False
+            result.loc[position, "histogram_quality_accepted"] = False
+            result.loc[position, "hist_quality_reason"] = "insufficient_photons"
+            result.loc[position, "photon_indices"] = np.empty(0, dtype=np.intp)
             continue
 
         surface_height, sigma = peaks.loc[key]
@@ -245,13 +244,13 @@ def histogram_quality_gate_bins(
                 if np.isfinite(sigma_value) and sigma_value > config.surface_sigma_max_m
                 else "low_histogram_quality"
             )
-        result.at[position, "hist_quality_ratio"] = float(ratio)
-        result.at[position, "surface_sigma_m"] = sigma_value
-        result.at[position, "hist_quality_accepted"] = bool(accepted)
-        result.at[position, "histogram_quality_accepted"] = bool(accepted)
-        result.at[position, "hist_quality_reason"] = reason
+        result.loc[position, "hist_quality_ratio"] = float(ratio)
+        result.loc[position, "surface_sigma_m"] = sigma_value
+        result.loc[position, "hist_quality_accepted"] = bool(accepted)
+        result.loc[position, "histogram_quality_accepted"] = bool(accepted)
+        result.loc[position, "hist_quality_reason"] = reason
         if not accepted:
-            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+            result.loc[position, "photon_indices"] = np.empty(0, dtype=np.intp)
 
     return result
 
@@ -265,14 +264,15 @@ def apply_seabed_filter_bins(
     required = {*ALONG_TRACK_COLUMNS, "orthometric_height_m"}
     missing = required.difference(photons.columns)
     if missing:
-        raise ValueError(f"Seabed filtering requires: {sorted(missing)}")
+        msg = f"Seabed filtering requires: {sorted(missing)}"
+        raise ValueError(msg)
 
     result = bins_gdf
     for position, row in result.iterrows():
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
         if indices.size == 0:
-            result.at[position, "shallow_seabed_accepted"] = False
-            result.at[position, "seabed_reason"] = "insufficient_photons"
+            result.loc[position, "shallow_seabed_accepted"] = False
+            result.loc[position, "seabed_reason"] = "insufficient_photons"
             continue
 
         bin_photons = photons.iloc[indices]
@@ -304,12 +304,12 @@ def apply_seabed_filter_bins(
             np.isfinite(depth_m) and depth_m >= config.minimum_seabed_depth_m
         )
 
-        result.at[position, "seabed_depth_m"] = depth_m
-        result.at[position, "shallow_seabed_accepted"] = accepted
-        result.at[position, "seabed_reason"] = None if accepted else "shallow_seabed"
+        result.loc[position, "seabed_depth_m"] = depth_m
+        result.loc[position, "shallow_seabed_accepted"] = accepted
+        result.loc[position, "seabed_reason"] = None if accepted else "shallow_seabed"
 
         if not accepted:
-            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+            result.loc[position, "photon_indices"] = np.empty(0, dtype=np.intp)
             continue
 
         heights = pd.to_numeric(
@@ -318,6 +318,6 @@ def apply_seabed_filter_bins(
         seabed_heights = seabed.to_numpy(dtype=np.float64)
         keep = np.isfinite(seabed_heights) & (heights > seabed_heights)
         keep |= np.isnan(seabed_heights)
-        result.at[position, "photon_indices"] = indices[keep]
+        result.loc[position, "photon_indices"] = indices[keep]
 
     return result

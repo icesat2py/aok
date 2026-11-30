@@ -9,6 +9,7 @@ from scipy.stats import linregress
 from aok.core.config import KdConfig
 
 TRACK_COLUMNS = ("srcid", "gt", "spot")
+MINIMUM_BEERS_LAW_BINS = 4
 
 
 class CalculateKdph:
@@ -30,7 +31,7 @@ class CalculateKdph:
         return frame.dropna(subset=["zdepth", "log_photon_counts"])
 
     def fit_beers_law(self, decay_zone: pd.DataFrame) -> dict[str, float | int]:
-        if decay_zone.empty or len(decay_zone) < 4:
+        if decay_zone.empty or len(decay_zone) < MINIMUM_BEERS_LAW_BINS:
             return {
                 "kd": float("nan"),
                 "e0": float("nan"),
@@ -55,32 +56,21 @@ class CalculateKdph:
             "n_decay_bins": len(decay_zone),
         }
 
-    def find_breakpoint(self, histogram: pd.DataFrame) -> dict[str, Any]:
-        frame = self.find_decay_zone(histogram)
-        frame = frame.loc[
-            frame["photon_counts"] >= self.config.minimum_photons_per_decay_bin
-        ]
+    def _minimum_fit_rejection(self, frame: pd.DataFrame) -> str | None:
         total_photons = int(frame["photon_counts"].sum())
         if total_photons < self.config.minimum_column_photons:
-            reason = "insufficient_photons"
-        elif len(frame) < self.config.minimum_decay_zone_bins:
-            reason = "too_few_decay_bins"
-        else:
-            reason = None
+            return "insufficient_photons"
+        if len(frame) < self.config.minimum_decay_zone_bins:
+            return "too_few_decay_bins"
+        return None
 
-        if reason:
-            return {
-                "kd": float("nan"),
-                "e0": float("nan"),
-                "breakpoint_depth_m": float("nan"),
-                "noise_floor": float("nan"),
-                "reason": reason,
-                "n_decay_bins": len(frame),
-            }
-
-        depths = frame["zdepth"].to_numpy(dtype=np.float64)
-        logs = frame["log_photon_counts"].to_numpy(dtype=np.float64)
-        counts = frame["photon_counts"].to_numpy(dtype=np.float64)
+    def _best_breakpoint_index(
+        self,
+        frame: pd.DataFrame,
+        depths: np.ndarray,
+        logs: np.ndarray,
+        counts: np.ndarray,
+    ) -> int | None:
         best_rss = np.inf
         best_index: int | None = None
 
@@ -101,6 +91,30 @@ class CalculateKdph:
             if rss < best_rss:
                 best_rss = rss
                 best_index = index
+
+        return best_index
+
+    def find_breakpoint(self, histogram: pd.DataFrame) -> dict[str, Any]:
+        frame = self.find_decay_zone(histogram)
+        frame = frame.loc[
+            frame["photon_counts"] >= self.config.minimum_photons_per_decay_bin
+        ]
+        reason = self._minimum_fit_rejection(frame)
+
+        if reason:
+            return {
+                "kd": float("nan"),
+                "e0": float("nan"),
+                "breakpoint_depth_m": float("nan"),
+                "noise_floor": float("nan"),
+                "reason": reason,
+                "n_decay_bins": len(frame),
+            }
+
+        depths = frame["zdepth"].to_numpy(dtype=np.float64)
+        logs = frame["log_photon_counts"].to_numpy(dtype=np.float64)
+        counts = frame["photon_counts"].to_numpy(dtype=np.float64)
+        best_index = self._best_breakpoint_index(frame, depths, logs, counts)
 
         if best_index is None:
             return {
@@ -148,12 +162,14 @@ class CalculateKdph:
         required = {*TRACK_COLUMNS, "along_track_bin_index", "orthometric_height_m"}
         missing = required.difference(photons.columns)
         if missing:
-            raise ValueError(f"Kd fitting requires fields: {sorted(missing)}")
+            msg = f"Kd fitting requires fields: {sorted(missing)}"
+            raise ValueError(msg)
 
         peak_columns = [*TRACK_COLUMNS, "along_track_bin_index", "surface_height_m"]
         missing_peaks = set(peak_columns).difference(surface_peaks.columns)
         if missing_peaks:
-            raise ValueError(f"Surface peaks require fields: {sorted(missing_peaks)}")
+            msg = f"Surface peaks require fields: {sorted(missing_peaks)}"
+            raise ValueError(msg)
 
         frame = photons.merge(
             surface_peaks[peak_columns],
@@ -222,7 +238,7 @@ class CalculateKdph:
                         )
                         result = self.find_breakpoint(histogram)
                 for column, value in result.items():
-                    result_bins.at[position, column] = value
+                    result_bins.loc[position, column] = value
             return result_bins
 
         rows: list[dict[str, object]] = []

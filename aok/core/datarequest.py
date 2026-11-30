@@ -9,6 +9,7 @@ import pandas as pd
 from sliderule import sliderule
 
 logger = logging.getLogger(__name__)
+SPATIAL_BOUNDS_LENGTH = 4
 
 
 @dataclass
@@ -119,7 +120,10 @@ class DataRequest:
             for point in self.spatial
         ):
             return {"poly": self.spatial}
-        if isinstance(self.spatial, list) and len(self.spatial) == 4:
+        if (
+            isinstance(self.spatial, list)
+            and len(self.spatial) == SPATIAL_BOUNDS_LENGTH
+        ):
             west, south, east, north = self.spatial
             polygon = [
                 {"lon": west, "lat": north},
