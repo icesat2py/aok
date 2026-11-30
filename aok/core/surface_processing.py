@@ -93,7 +93,7 @@ def fit_surface_peaks(
     ]
     for row in along_track_bins.itertuples(index=False, name=None):
         bin_key = row[: len(bin_columns)]
-        photon_row_indices = np.asarray(row[len(bin_columns)], dtype=np.intp)
+        photon_row_indices = np.asarray(row.photon_indices, dtype=np.intp)
         bin_values = values[photon_row_indices]
         bin_values = bin_values[np.isfinite(bin_values)]
 
@@ -158,6 +158,8 @@ def remove_surface_and_wave_photons(
     photons: pd.DataFrame,
     surface_peaks: pd.DataFrame,
     config: KdConfig,
+    *,
+    bins_gdf: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Remove photons within the configured surface/wave exclusion layer."""
     required = {*ALONG_TRACK_COLUMNS, SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN}
@@ -184,6 +186,31 @@ def remove_surface_and_wave_photons(
         config.surface_wave_trim_min_m,
     )
     keep = (height < surface - trim_depth) & np.isfinite(surface)
+
+    if bins_gdf is not None:
+        filtered_bins = bins_gdf.copy()
+        peak_lookup = surface_peaks.set_index(list(ALONG_TRACK_COLUMNS))[
+            [SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN]
+        ]
+        for position, row in filtered_bins.iterrows():
+            key = tuple(row[column] for column in ALONG_TRACK_COLUMNS)
+            if key not in peak_lookup.index:
+                continue
+            surface_height, surface_sigma = peak_lookup.loc[key]
+            indices = np.asarray(row["photon_indices"], dtype=np.intp)
+            heights = pd.to_numeric(
+                photons.iloc[indices]["orthometric_height_m"], errors="coerce"
+            ).to_numpy(dtype=np.float64)
+            sigma_value = float(surface_sigma)
+            trim_depth = max(2.0 * sigma_value, config.surface_wave_trim_min_m)
+            bin_keep = (
+                np.isfinite(heights)
+                & np.isfinite(surface_height)
+                & (heights < float(surface_height) - trim_depth)
+            )
+            filtered_bins.at[position, "photon_indices"] = indices[bin_keep]
+        return filtered_bins
+
     return filtered.loc[keep].copy()
 
 

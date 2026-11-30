@@ -143,6 +143,7 @@ class CalculateKdph:
         self,
         photons: pd.DataFrame,
         surface_peaks: pd.DataFrame,
+        bins_gdf: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         required = {*TRACK_COLUMNS, "along_track_bin_index", "orthometric_height_m"}
         missing = required.difference(photons.columns)
@@ -163,6 +164,66 @@ class CalculateKdph:
         frame["zdepth"] = pd.to_numeric(
             frame["surface_height_m"], errors="coerce"
         ) - pd.to_numeric(frame["orthometric_height_m"], errors="coerce")
+
+        if bins_gdf is not None:
+            result_bins = bins_gdf.copy()
+            peaks = surface_peaks.set_index([*TRACK_COLUMNS, "along_track_bin_index"])[
+                "surface_height_m"
+            ]
+            for position, row in result_bins.iterrows():
+                key = tuple(
+                    row[column] for column in (*TRACK_COLUMNS, "along_track_bin_index")
+                )
+                indices = np.asarray(row["photon_indices"], dtype=np.intp)
+                if indices.size == 0 or key not in peaks.index:
+                    result: dict[str, object] = {
+                        "kd": float("nan"),
+                        "e0": float("nan"),
+                        "r_squared": float("nan"),
+                        "rmse": float("nan"),
+                        "breakpoint_depth_m": float("nan"),
+                        "noise_floor": float("nan"),
+                        "reason": "insufficient_photons",
+                        "n_decay_bins": 0,
+                    }
+                else:
+                    surface_height = float(peaks.loc[key])
+                    bin_frame = photons.iloc[indices]
+                    depths = (
+                        surface_height
+                        - pd.to_numeric(
+                            bin_frame["orthometric_height_m"], errors="coerce"
+                        )
+                    ).to_numpy(dtype=np.float64)
+                    depths = depths[np.isfinite(depths) & (depths >= 0.0)]
+                    if depths.size == 0:
+                        result = {
+                            "kd": float("nan"),
+                            "e0": float("nan"),
+                            "r_squared": float("nan"),
+                            "rmse": float("nan"),
+                            "breakpoint_depth_m": float("nan"),
+                            "noise_floor": float("nan"),
+                            "reason": "insufficient_photons",
+                            "n_decay_bins": 0,
+                        }
+                    else:
+                        edges = np.arange(
+                            0.0,
+                            float(depths.max()) + self.config.vertical_res,
+                            self.config.vertical_res,
+                        )
+                        counts, edges = np.histogram(depths, bins=edges)
+                        histogram = pd.DataFrame(
+                            {
+                                "zdepth": (edges[:-1] + edges[1:]) / 2,
+                                "photon_counts": counts,
+                            }
+                        )
+                        result = self.find_breakpoint(histogram)
+                for column, value in result.items():
+                    result_bins.at[position, column] = value
+            return result_bins
 
         rows: list[dict[str, object]] = []
         for key, group in frame.groupby(

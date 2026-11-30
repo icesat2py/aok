@@ -175,3 +175,147 @@ def apply_seabed_filter(
     )
     keep = frame.set_index(list(ALONG_TRACK_COLUMNS)).index.isin(accepted_keys)
     return frame.loc[keep].reset_index(drop=True), diagnostics
+
+
+def histogram_quality_gate_bins(
+    photons: pd.DataFrame,
+    bins_gdf: pd.DataFrame,
+    surface_peaks: pd.DataFrame,
+    config: KdConfig,
+) -> pd.DataFrame:
+    """Apply histogram quality gates by updating each bin's photon pointers."""
+    peaks = surface_peaks.set_index(list(ALONG_TRACK_COLUMNS))[
+        [SURFACE_HEIGHT_COLUMN, "surface_sigma_m"]
+    ]
+    result = bins_gdf.copy()
+
+    for position, row in result.iterrows():
+        key = tuple(row[column] for column in ALONG_TRACK_COLUMNS)
+        indices = np.asarray(row["photon_indices"], dtype=np.intp)
+        if key not in peaks.index or indices.size == 0:
+            result.at[position, "hist_quality_accepted"] = False
+            result.at[position, "hist_quality_reason"] = "insufficient_photons"
+            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+            continue
+
+        surface_height, sigma = peaks.loc[key]
+        heights = pd.to_numeric(
+            photons.iloc[indices]["orthometric_height_m"], errors="coerce"
+        ).to_numpy(dtype=np.float64)
+        depths = float(surface_height) - heights
+        depths = depths[np.isfinite(depths) & (depths >= 0.0)]
+
+        ref_mask = (depths >= config.histogram_quality_reference_min_m) & (
+            depths <= config.histogram_quality_reference_max_m
+        )
+        target_mask = (depths >= config.histogram_quality_depth_min_m) & (
+            depths <= config.histogram_quality_depth_max_m
+        )
+        ref_count = float(ref_mask.sum())
+        target_count = float(target_mask.sum())
+        ref_width = max(
+            config.histogram_quality_reference_max_m
+            - config.histogram_quality_reference_min_m,
+            0.01,
+        )
+        target_width = max(
+            config.histogram_quality_depth_max_m - config.histogram_quality_depth_min_m,
+            0.01,
+        )
+        ratio = (
+            (target_count / target_width) / (ref_count / ref_width)
+            if ref_count > 0
+            else 0.0
+        )
+
+        accepted = (
+            ratio >= config.histogram_quality_min_ratio
+            if config.histogram_quality_enabled
+            else True
+        )
+        sigma_value = float(sigma)
+        if np.isfinite(sigma_value) and sigma_value > config.surface_sigma_max_m:
+            accepted = False
+
+        reason = None
+        if not accepted:
+            reason = (
+                "surface_sigma_exceeded"
+                if np.isfinite(sigma_value) and sigma_value > config.surface_sigma_max_m
+                else "low_histogram_quality"
+            )
+        result.at[position, "hist_quality_ratio"] = float(ratio)
+        result.at[position, "surface_sigma_m"] = sigma_value
+        result.at[position, "hist_quality_accepted"] = bool(accepted)
+        result.at[position, "hist_quality_reason"] = reason
+        if not accepted:
+            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+
+    return result
+
+
+def apply_seabed_filter_bins(
+    photons: pd.DataFrame,
+    bins_gdf: pd.DataFrame,
+    config: KdConfig,
+) -> pd.DataFrame:
+    """Apply ATL24/GEBCO seabed filtering by bin, using photon pointers."""
+    required = {*ALONG_TRACK_COLUMNS, "orthometric_height_m"}
+    missing = required.difference(photons.columns)
+    if missing:
+        raise ValueError(f"Seabed filtering requires: {sorted(missing)}")
+
+    result = bins_gdf.copy()
+    for position, row in result.iterrows():
+        indices = np.asarray(row["photon_indices"], dtype=np.intp)
+        if indices.size == 0:
+            result.at[position, "shallow_seabed_accepted"] = False
+            result.at[position, "seabed_reason"] = "insufficient_photons"
+            continue
+
+        bin_photons = photons.iloc[indices]
+        seabed = pd.Series(np.nan, index=bin_photons.index, dtype=np.float64)
+
+        if ATL24_SEABED_COLUMN in bin_photons.columns:
+            atl24 = pd.to_numeric(bin_photons[ATL24_SEABED_COLUMN], errors="coerce")
+            if "class_ph" in bin_photons.columns:
+                atl24 = atl24.mask(
+                    pd.to_numeric(bin_photons["class_ph"], errors="coerce").ne(40),
+                    np.nan,
+                )
+            if "low_confidence_flag" in bin_photons.columns:
+                atl24 = atl24.mask(
+                    pd.to_numeric(
+                        bin_photons["low_confidence_flag"], errors="coerce"
+                    ).ne(0),
+                    np.nan,
+                )
+            seabed = atl24
+
+        if GEBCO_COLUMN in bin_photons.columns:
+            gebco = pd.to_numeric(bin_photons[GEBCO_COLUMN], errors="coerce")
+            seabed = seabed.fillna(gebco.where(gebco <= 0.0))
+
+        seabed_depth = seabed.median(skipna=True)
+        depth_m = float(-seabed_depth) if pd.notna(seabed_depth) else float("nan")
+        accepted = bool(
+            np.isfinite(depth_m) and depth_m >= config.minimum_seabed_depth_m
+        )
+
+        result.at[position, "seabed_depth_m"] = depth_m
+        result.at[position, "shallow_seabed_accepted"] = accepted
+        result.at[position, "seabed_reason"] = None if accepted else "shallow_seabed"
+
+        if not accepted:
+            result.at[position, "photon_indices"] = np.empty(0, dtype=np.intp)
+            continue
+
+        heights = pd.to_numeric(
+            bin_photons["orthometric_height_m"], errors="coerce"
+        ).to_numpy(dtype=np.float64)
+        seabed_heights = seabed.to_numpy(dtype=np.float64)
+        keep = np.isfinite(seabed_heights) & (heights > seabed_heights)
+        keep |= np.isnan(seabed_heights)
+        result.at[position, "photon_indices"] = indices[keep]
+
+    return result

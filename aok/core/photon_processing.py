@@ -1,12 +1,17 @@
+# pyright: reportMissingImports=false, reportMissingModuleSource=false, reportMissingTypeStubs=false
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import cast
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
+from scipy.spatial import ConvexHull
+from shapely.geometry import Polygon
 
 TRACK_COLUMNS = ("srcid", "gt", "spot")
+MIN_CONVEX_HULL_POINTS = 3
 
 
 def _single_sample(value: object) -> object:
@@ -82,18 +87,69 @@ def assign_along_track_bins(photons: pd.DataFrame, xbin: float) -> pd.DataFrame:
     return photons
 
 
-def group_photons_into_along_track_bins(photons: pd.DataFrame) -> pd.DataFrame:
-    """Create one row per track and assigned along-track bin.
+def legacy_lat_height_convex_hull(
+    photons: pd.DataFrame,
+) -> tuple[object | None, float, np.ndarray]:
+    """Compute the legacy latitude/photon-height convex hull for one bin."""
+    if isinstance(photons, gpd.GeoDataFrame):
+        latitude = photons.geometry.y.to_numpy(dtype=np.float64)
+    elif "lat" in photons.columns:
+        latitude = pd.to_numeric(photons["lat"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+    elif "latitude" in photons.columns:
+        latitude = pd.to_numeric(photons["latitude"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+    else:
+        latitude = np.full(len(photons), np.nan, dtype=np.float64)
 
-    Each row stores positional references to its photons instead of copying
-    photon attributes, allowing the same bins to be histogrammed repeatedly.
-    """
+    if "orthometric_height_m" in photons.columns:
+        height = pd.to_numeric(
+            photons["orthometric_height_m"], errors="coerce"
+        ).to_numpy(dtype=np.float64)
+    elif "photon_height" in photons.columns:
+        height = pd.to_numeric(photons["photon_height"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+    else:
+        height = np.full(len(photons), np.nan, dtype=np.float64)
+
+    valid = np.isfinite(latitude) & np.isfinite(height)
+    latitude_valid = np.asarray(latitude[valid], dtype=np.float64)
+    height_valid = np.asarray(height[valid], dtype=np.float64)
+    points = np.asarray(
+        (latitude_valid, height_valid),
+        dtype=np.float64,
+    ).T
+
+    hull_points = np.empty((0, 2), dtype=np.float64)
+    hull_area = float("nan")
+    geometry = None
+    if len(points) >= MIN_CONVEX_HULL_POINTS:
+        try:
+            hull = ConvexHull(points)
+            hull_points = points[hull.vertices]
+            hull_area = float(hull.volume)
+            if len(hull_points) >= MIN_CONVEX_HULL_POINTS:
+                geometry = Polygon(hull_points)
+        except (ValueError, RuntimeError):
+            pass
+
+    return geometry, hull_area, hull_points
+
+
+def group_photons_into_along_track_bins(
+    photons: pd.DataFrame,
+) -> gpd.GeoDataFrame:
+    """Create one bin-level GeoDataFrame row per track and along-track bin."""
     bin_columns = [
         *TRACK_COLUMNS,
         "along_track_bin_index",
         "along_track_bin_start_m",
     ]
     rows: list[dict[str, object]] = []
+
     grouped = photons.groupby(bin_columns, observed=True, sort=False)
     for group_key, photon_row_indices in grouped.indices.items():
         bin_key: tuple[object, ...]
@@ -101,13 +157,21 @@ def group_photons_into_along_track_bins(photons: pd.DataFrame) -> pd.DataFrame:
             bin_key = cast(tuple[object, ...], group_key)
         else:
             bin_key = (group_key,)
+
+        bin_photons = photons.iloc[photon_row_indices]
+        geometry, hull_area, hull_points = legacy_lat_height_convex_hull(bin_photons)
+
         rows.append(
             {
                 **dict(zip(bin_columns, bin_key, strict=True)),
-                "photon_row_indices": photon_row_indices,
+                "photon_indices": np.asarray(photon_row_indices, dtype=np.intp),
+                "convex_hull_area": hull_area,
+                "convex_hull_points": hull_points,
+                "geometry": geometry,
             }
         )
-    return pd.DataFrame(rows)
+
+    return gpd.GeoDataFrame(rows, geometry="geometry", crs=None)
 
 
 def histogram_bin_photon_count(
@@ -134,9 +198,9 @@ def histogram_bin_photon_count(
     )
     bin_edges_array = np.asarray(bin_edges, dtype=np.float64)
     histogram_rows: list[dict[str, object]] = []
-    for row in along_track_bins.itertuples(index=False, name=None):
-        bin_key = row[: len(bin_columns)]
-        photon_row_indices = np.asarray(row[len(bin_columns)], dtype=np.intp)
+    for _position, row in along_track_bins.iterrows():
+        bin_key = tuple(row[column] for column in bin_columns)
+        photon_row_indices = np.asarray(row["photon_indices"], dtype=np.intp)
         values = photon_values[photon_row_indices]
         values = values[np.isfinite(values)]
         bin_indices = pd.Series(
