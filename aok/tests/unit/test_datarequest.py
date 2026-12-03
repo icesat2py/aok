@@ -472,12 +472,13 @@ def test_get_atl24_data_returns_none_when_product_is_empty(
     assert basic_request.get_atl24_data() is None
 
 
-def test_get_sliderule_data_returns_atl03_when_atl24_is_unavailable(
+def test_get_sliderule_data_continues_with_atl03_when_atl24_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     basic_request: DataRequest,
     fake_atl03_photons: pd.DataFrame,
 ) -> None:
     basic_request.date_range = ("2018-10-22", "2018-10-26")
+    basic_request.need_atl24 = True
     basic_request.get_gebco = False
     monkeypatch.setattr(
         "aok.core.datarequest.sliderule.init",
@@ -489,7 +490,103 @@ def test_get_sliderule_data_returns_atl03_when_atl24_is_unavailable(
     photons = basic_request.get_sliderule_data()
 
     assert photons is fake_atl03_photons
-    assert basic_request.metadata["ATL24"]["status"] == "unavailable"
+    assert basic_request.metadata["ATL24"] == {
+        "request_type": "atl24",
+        "status": "unavailable",
+        "n_rows": 0,
+        "columns": [],
+    }
+    assert "ATL24" not in basic_request.products
+
+
+def test_get_atl03_data_response_must_not_be_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ATL03 response means no service result or a failed request."""
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=False,
+    )
+    monkeypatch.setattr(request, "get_atl03_data", lambda: pd.DataFrame())
+
+    with pytest.raises(ValueError, match="ATL03 is required"):
+        request.get_sliderule_data()
+
+
+def test_get_sliderule_data_fails_when_gebco_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=True,
+    )
+    raw_atl03 = pd.DataFrame(
+        {
+            "time_ns": [1],
+            "height": [-1.0],
+            "high_rate/backg_c": [0.1],
+            "spot": [1],
+        }
+    )
+    monkeypatch.setattr(request, "get_atl03_data", lambda: raw_atl03)
+
+    with pytest.raises(ValueError, match="GEBCO sample response is missing"):
+        request.get_sliderule_data()
+
+
+def test_get_sliderule_data_fails_when_gebco_samples_are_all_nan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=True,
+    )
+    raw_atl03 = pd.DataFrame(
+        {
+            "time_ns": [1],
+            "height": [-1.0],
+            "high_rate/backg_c": [0.1],
+            "spot": [1],
+            "gebco.value": [float("nan")],
+        }
+    )
+    monkeypatch.setattr(request, "get_atl03_data", lambda: raw_atl03)
+
+    with pytest.raises(ValueError, match="no usable samples"):
+        request.get_sliderule_data()
+
+
+@pytest.mark.parametrize(
+    ("atl03_as_index", "atl24_as_index"),
+    [(True, True), (True, False), (False, True), (False, False)],
+)
+def test_merge_photons_accepts_time_ns_index_or_column_forms(
+    basic_request: DataRequest,
+    atl03_as_index: bool,
+    atl24_as_index: bool,
+) -> None:
+    atl03 = pd.DataFrame(
+        {"time_ns": [1, 2], "height": [10.0, 20.0], "spot": [1, 1]},
+    )
+    atl24 = pd.DataFrame(
+        {"time_ns": [1, 2], "ortho_h": [-5.0, -6.0], "spot": [1, 1]},
+    )
+    if atl03_as_index:
+        atl03 = atl03.set_index("time_ns")
+    if atl24_as_index:
+        atl24 = atl24.set_index("time_ns")
+
+    merged = basic_request._merge_photons(atl03, atl24)
+
+    assert len(merged) == 2
+    assert list(merged["height"]) == [10.0, 20.0]
+    assert list(merged["ortho_h"]) == [-5.0, -6.0]
 
 
 def test_get_sliderule_data_fails_when_required_ancillary_is_missing(

@@ -271,6 +271,7 @@ def apply_seabed_filter_bins(
     for position, row in result.iterrows():
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
         if indices.size == 0:
+            result.loc[position, "seabed_depth_m"] = np.nan
             result.loc[position, "shallow_seabed_accepted"] = False
             result.loc[position, "seabed_reason"] = "insufficient_photons"
             continue

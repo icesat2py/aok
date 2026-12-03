@@ -365,7 +365,7 @@ class DataRequest:
         atl24_time = (
             atl24_photons.index if atl24_has_time_ns_index else atl24_photons["time_ns"]
         )
-        if atl24_time.has_duplicates:
+        if not pd.Index(atl24_time).is_unique:
             msg = (
                 "Cannot merge ATL24: 'time_ns' is not unique. "
                 "Confirm the product matching key before merging."

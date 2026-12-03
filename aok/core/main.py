@@ -44,7 +44,9 @@ class AOKPipeline:
     """Config-driven Kd pipeline object for notebooks and CLI use."""
 
     def __init__(self, args: KdConfig | dict[str, Any] | str | Path):
-        if isinstance(args, (str, Path)):
+        if isinstance(args, KdConfig):
+            self.args = args
+        elif isinstance(args, (str, Path)):
             self.args = get_args(args)
         elif isinstance(args, dict):
             self.args = KdConfig.model_validate(args)
