@@ -1,21 +1,20 @@
 cff-version: 1.2.0
-title: aok
 message: >-
-  If you use this software, please cite the software version
-  you used based on its release number.
+  If you use the study code in paper_code/, please cite
+  this software using these metadata.
+title: "AOK: code accompanying the 2026 Kdph paper"
 type: software
 authors:
-  - name: Kelsey Bisson
-  - name: Emily Eidam
-  - name: Hannah Glover
-  - name: Jessica Scheick
-  - name: Chao Wang
-repository-code: 'https://github.com/icesat2py/aok'
+  - family-names: Wang
+    given-names: Chao
+  - family-names: Scheick
+    given-names: Jessica
+  - family-names: Eidam
+    given-names: Emily
+  - family-names: Holland-Moritz
+    given-names: Hannah
+repository-code: "https://github.com/icesat2py/aok/tree/paper/2026-kdph/paper_code"
 abstract: >-
-  ATLAS Ocean Kd (AOK) - calculating ocean Kd values using ICESat-2 data
-keywords:
-  - ICESat-2
-  - Python
-  - open science
-  - NASA
-license: BSD-3-Clause
+  Study code for calculating photon attenuation coefficients
+  (Kdph) from ICESat-2 ATL03 geolocated photons, derived from
+  Chao Wang's Kd_calculation_package.
