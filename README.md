@@ -1,40 +1,29 @@
-# aok
-ATLAS Ocean Kd (AOK) - calculating ocean Kd values using ICESat-2
+# AOK: code accompanying the 2026 Kdph paper
 
-> [!WARNING]
-> This package is currently under active development to produce the most reliable calculations of Kd values.
-> The code is therefore unstable, may have significant uncertainties, and should be used with caution.
+The study implementation accompanying the paper is in [`paper_code/`](paper_code/).
+Run it using `paper_code/run_study.py`, following the installation and input-data
+instructions in [`paper_code/README.md`](paper_code/README.md).
 
-[![All Contributors](https://img.shields.io/github/all-contributors/icesat2py/aok?color=ee8449&style=flat-square)](#contributors)
+This branch preserves the study implementation for reproducibility. Ongoing AOK
+development is available on the [`development` branch](https://github.com/icesat2py/aok/tree/development).
 
-# Quickstart
+## Study implementation
 
-## Calculating Kd
-Coming soon...
+The study code is derived from Chao Wang's
+[`Kd_calculation_package`](https://github.com/ChaoEcohydroRS/Kd_calculation_package),
+with the study settings and input adapters. Its original script names and internal
+directory structure are retained. The study settings are documented in
+[`paper_code/README.md`](paper_code/README.md).
 
-## Installation
-Coming soon...
+The `aok/` and `doc/` directories inherited when this branch was created are a
+snapshot of the separate AOK development implementation. The entry point for
+reproducing the paper's retrieval is **`paper_code/run_study.py`**.
 
-# Contributing
+## Attribution and licenses
 
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](code_of_conduct.md)
+Software attribution is recorded in the citation and contributor files supplied
+with the release. The original MIT license for the study implementation is
+preserved in [`paper_code/LICENSE`](paper_code/LICENSE). The existing AOK license
+remains in [`LICENSE`](LICENSE).
 
-Our team follows the [Contributor Covenant Code of Conduct](https://www.contributor-covenant.org), version 2.1, available at
-[https://www.contributor-covenant.org/version/2/1/code_of_conduct.html](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html).
 
-## Team members
-
-We encourage all active team members with repository access to work directly on their own branch, creating one branch for each "task" they are working on.
-This makes it easy for others to access their work and to keep things updated.
-If you are in need of a more personalized scratch space, please fork the repository to your personal GitHub account.
-
-## Everyone
-
-We welcome contributions from any user.
-Some guidelines on [ways to contribute](https://icepyx.readthedocs.io/en/latest/contributing/contribution_guidelines.html) and [how to contribute](https://icepyx.readthedocs.io/en/latest/contributing/how_to_contribute.html) are available in the [icepyx](https://icepyx.readthedocs.io/en/latest/index.html) documentation.
-
-## Recognizing Contributions
-Our full attribution guidelines are coming soon.
-
-We use the [All Contributors Specification](https://allcontributors.org/docs/en/specification)
-to recognize our incredible [contributor team](CONTRIBUTORS.md).
