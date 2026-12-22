@@ -205,12 +205,13 @@ class CalculateKdph:
                 else:
                     surface_height = float(peaks.loc[key])
                     bin_frame = photons.iloc[indices]
-                    depths = (
-                        surface_height
-                        - pd.to_numeric(
-                            bin_frame["orthometric_height_m"], errors="coerce"
-                        )
-                    ).to_numpy(dtype=np.float64)
+                    heights = pd.to_numeric(
+                        bin_frame["orthometric_height_m"], errors="coerce"
+                    )
+                    depths = np.asarray(
+                        surface_height - heights,
+                        dtype=np.float64,
+                    ).ravel()
                     depths = depths[np.isfinite(depths) & (depths >= 0.0)]
                     if depths.size == 0:
                         result = {

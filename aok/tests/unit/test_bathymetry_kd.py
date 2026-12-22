@@ -109,6 +109,27 @@ def test_seabed_filter_accepts_depth_at_configured_minimum() -> None:
     assert diagnostics.iloc[0]["shallow_seabed_accepted"]
 
 
+def test_fit_bins_handles_one_retained_photon() -> None:
+    photons = track_row(1)
+    photons["orthometric_height_m"] = np.float32(-2.0)
+    peaks = pd.DataFrame(
+        {
+            "srcid": [1],
+            "gt": [10],
+            "spot": [1],
+            "along_track_bin_index": [0],
+            "surface_height_m": [0.0],
+        }
+    )
+    bins = pd.DataFrame({"photon_indices": [np.array([0], dtype=np.intp)]})
+    bins = bins.assign(srcid=1, gt=10, spot=1, along_track_bin_index=0)
+
+    result = CalculateKdph(KdConfig()).fit_bins(photons, peaks, bins_gdf=bins)
+
+    assert len(result) == 1
+    assert "kd" in result.columns
+
+
 def test_fit_bins_is_one_result_per_along_track_bin() -> None:
     photons = track_row(100)
     photons["orthometric_height_m"] = 0.0 - np.linspace(0.25, 10.0, 100)
