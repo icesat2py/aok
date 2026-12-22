@@ -1,7 +1,6 @@
 locations:
 - name: chesapeake_bay
   RGT: null
-  filename: ATL03_20181022081006_03620106_007_01.h5
   dates:
     start: '2018-10-22'
     end: '2018-10-26'
@@ -11,7 +10,6 @@ locations:
     buffer: null
 - name: core_sound_nc
   RGT: '0484'
-  filename: null
   dates:
     start: '2022-04-23'
     end: '2022-04-23'
@@ -27,7 +25,6 @@ locations:
     buffer: 5.0
 - name: great_bay_nj
   RGT: '0362'
-  filename: null
   dates:
     start: '2024-10-10'
     end: '2024-10-10'
@@ -43,7 +40,6 @@ locations:
     buffer: 5.0
 - name: apalachee_bay_fl
   RGT: '1033'
-  filename: null
   dates:
     start: '2025-05-23'
     end: '2025-05-23'
@@ -59,7 +55,6 @@ locations:
     buffer: 20.0
 - name: columbia_river_estuary
   RGT: '1050'
-  filename: null
   dates:
     start: '2025-05-24'
     end: '2025-05-24'
@@ -75,7 +70,6 @@ locations:
     buffer: 5.0
 - name: amazon_river_plume
   RGT: '0117'
-  filename: null
   dates:
     start: '2023-06-27'
     end: '2023-06-27'
@@ -91,7 +85,6 @@ locations:
     buffer: 15.0
 - name: coastal_suriname
   RGT: '0110'
-  filename: null
   dates:
     start: '2023-06-27'
     end: '2023-06-27'
@@ -107,7 +100,6 @@ locations:
     buffer: 15.0
 - name: kodiak_island_waves
   RGT: '0937'
-  filename: null
   dates:
     start: '2023-02-19'
     end: '2023-02-19'
@@ -123,7 +115,6 @@ locations:
     buffer: 8.0
 - name: south_coast_portugal_waves
   RGT: '0344'
-  filename: null
   dates:
     start: '2025-07-08'
     end: '2025-07-08'
@@ -139,7 +130,6 @@ locations:
     buffer: 15.0
 - name: hawaiian_islands_waves
   RGT: '1158'
-  filename: null
   dates:
     start: '2023-12-03'
     end: '2023-12-03'
@@ -155,7 +145,6 @@ locations:
     buffer: 35.0
 - name: gulf_of_lions_night
   RGT: '1159'
-  filename: null
   dates:
     start: '2023-12-03'
     end: '2023-12-03'
@@ -171,7 +160,6 @@ locations:
     buffer: 17.0
 - name: gulf_of_lions_day
   RGT: '1197'
-  filename: null
   dates:
     start: '2023-12-06'
     end: '2023-12-06'
@@ -187,7 +175,6 @@ locations:
     buffer: 20.0
 - name: cook_inlet_tidal_flat
   RGT: '0975'
-  filename: null
   dates:
     start: '2023-08-23'
     end: '2023-08-23'
@@ -203,7 +190,6 @@ locations:
     buffer: 5.0
 - name: baja_california_low_density_night
   RGT: '1225'
-  filename: null
   dates:
     start: '2023-09-08'
     end: '2023-09-08'
@@ -219,7 +205,6 @@ locations:
     buffer: 25.0
 - name: baja_california_low_density_day
   RGT: '1339'
-  filename: null
   dates:
     start: '2023-09-15'
     end: '2023-09-15'
@@ -235,7 +220,6 @@ locations:
     buffer: 15.0
 - name: bora_bora_high_waves
   RGT: '0868'
-  filename: null
   dates:
     start: '2023-02-15'
     end: '2023-02-15'
@@ -251,7 +235,6 @@ locations:
     buffer: 20.0
 - name: cook_inlet_very_turbid_water
   RGT: '1013'
-  filename: null
   dates:
     start: '2025-08-21'
     end: '2025-08-22'
@@ -267,7 +250,6 @@ locations:
     buffer: 7.0
 - name: rio_de_la_plata
   RGT: '0216'
-  filename: null
   dates:
     start: '2023-07-04'
     end: '2023-07-04'
@@ -283,7 +265,6 @@ locations:
     buffer: 15.0
 - name: klamath_lake_algal_bloom
   RGT: '1332'
-  filename: null
   dates:
     start: '2023-09-15'
     end: '2023-09-15'
@@ -299,7 +280,6 @@ locations:
     buffer: 3.0
 - name: chesapeake_bay
   RGT: null
-  filename: ATL03_20230825074121_10102002_006_02.h5
   dates:
     start: '2018-10-22'
     end: '2018-10-26'

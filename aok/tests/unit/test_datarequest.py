@@ -1,6 +1,7 @@
 # pyright: reportMissingImports=false
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import pandas as pd
@@ -12,6 +13,13 @@ from aok.tests.column_requirements import (
     REQUIRED_ATL24_COLUMNS,
     REQUIRED_GEBCO_COLUMNS,
 )
+
+
+def return_value(value: Any):
+    def getter():
+        return value
+
+    return getter
 
 
 @pytest.fixture
@@ -77,11 +85,11 @@ def test_data_request_defaults() -> None:
     assert req.beams is None
     assert req.need_atl03 is True
     assert req.need_atl24 is True
-    assert req.need_gebco is True
+    assert req.get_gebco is True
     assert req.need_shoreline is True
     assert req.need_jpl_temperature is False
-    assert req.version_atl03 is None
-    assert req.version_atl24 is None
+    assert req.atl03_version is None
+    assert req.atl24_version is None
 
     assert req.photons is None
     assert req.metadata == {}
@@ -112,6 +120,30 @@ def test_sliderule_time_range(basic_request: DataRequest) -> None:
     t0, t1 = basic_request._sliderule_time_range()
     assert t0 == "2018-10-22T06:00:00Z"
     assert t1 == "2018-10-26T18:00:00Z"
+
+
+def test_sliderule_time_range_accepts_datetime_objects(
+    basic_request: DataRequest,
+) -> None:
+    basic_request.date_range = (
+        datetime(2025, 8, 21, 6, 30),
+        datetime(2025, 8, 22, 18, 45),
+    )
+    t0, t1 = basic_request._sliderule_time_range()
+    assert t0 == "2025-08-21T06:30:00Z"
+    assert t1 == "2025-08-22T18:45:00Z"
+
+
+def test_sliderule_time_range_accepts_iso_strings_with_times(
+    basic_request: DataRequest,
+) -> None:
+    basic_request.date_range = (
+        "2025-08-21T06:30:00Z",
+        "2025-08-22 18:45:00",
+    )
+    t0, t1 = basic_request._sliderule_time_range()
+    assert t0 == "2025-08-21T06:30:00Z"
+    assert t1 == "2025-08-22T18:45:00Z"
 
 
 def test_build_atl03_params_basic(basic_request: DataRequest) -> None:
@@ -151,7 +183,7 @@ def test_build_atl03_params_basic(basic_request: DataRequest) -> None:
         "bckgrd_rate",
     ]
 
-    assert params["atl03_cor_fields"] == [
+    assert params["atl03_corr_fields"] == [
         "geoid",
     ]
     assert params["atl09_fields"] == [
@@ -164,7 +196,7 @@ def test_build_atl03_params_adds_gebco(basic_request: DataRequest) -> None:
     basic_request.time_range = None
     basic_request.beams = None
     basic_request.variables_atl03 = None
-    basic_request.need_gebco = True
+    basic_request.get_gebco = True
 
     params = basic_request.build_atl03_params()
 
@@ -176,7 +208,7 @@ def test_build_atl03_params_does_not_add_gebco(basic_request: DataRequest) -> No
     basic_request.time_range = None
     basic_request.beams = None
     basic_request.variables_atl03 = None
-    basic_request.need_gebco = False
+    basic_request.get_gebco = False
 
     params = basic_request.build_atl03_params()
 
@@ -303,23 +335,27 @@ def test_get_sliderule_data_filters_atl03_by_beam_strength(
         date_range=("2024-01-01", "2024-01-02"),
         need_atl03=True,
         need_atl24=False,
+        get_gebco=False,
         beams="weak",
     )
 
     raw_atl03 = pd.DataFrame(
         {
+            "time_ns": [1, 2, 3, 4, 5, 6],
             "spot": [1, 2, 3, 4, 5, 6],
             "height": [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0],
+            "high_rate/backg_c": [0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
         }
     )
 
-    monkeypatch.setattr(request, "get_atl03_data", lambda: raw_atl03)
+    monkeypatch.setattr(request, "get_atl03_data", return_value(raw_atl03))
 
-    result_request = request.get_sliderule_data()
+    result = request.get_sliderule_data()
 
-    assert list(result_request.photons["spot"]) == [2, 4, 6]
+    assert result is not None
+    assert list(result["spot"]) == [2, 4, 6]
     atl03_nrows = 3
-    assert result_request.metadata["ATL03"]["n_rows"] == atl03_nrows
+    assert request.metadata["ATL03"]["n_rows"] == atl03_nrows
 
 
 def test_filter_by_beam_strength_rejects_invalid_value() -> None:
@@ -391,6 +427,7 @@ def test_get_sliderule_data_fetches_and_merges_atl03_and_atl24(
     basic_request.date_range = ("2018-10-22", "2018-10-26")
     basic_request.need_atl03 = True
     basic_request.need_atl24 = True
+    basic_request.get_gebco = False
     basic_request.beams = "all"  # so filtering does not occur in merge test
 
     init_calls = []
@@ -421,22 +458,24 @@ def test_get_sliderule_data_fetches_and_merges_atl03_and_atl24(
     )
 
     result = basic_request.get_sliderule_data()
-
-    assert result is basic_request
+    assert result is not None
 
     assert init_calls == ["slideruleearth.io"]
     assert [call["api"] for call in run_calls] == ["atl03x", "atl24x"]
 
-    assert basic_request.photons is not None
-    assert list(basic_request.photons.index) == [1, 2, 3]
-    assert "x_atc" in basic_request.photons.columns
-    assert "height" in basic_request.photons.columns
-    assert "class_ph" in basic_request.photons.columns
-    assert "x_atc_atl24" in basic_request.photons.columns
-    assert list(basic_request.photons["class_ph"].isna()) == [False, True, False]
+    assert list(result.index) == [1, 2, 3]
+    assert "x_atc" in result.columns
+    assert "height" in result.columns
+    assert "class_ph" in result.columns
+    assert "x_atc_atl24" in result.columns
+    assert "atl03_cnf" in result.columns
+    assert "photon_height" not in result.columns
+    assert "photon_conf" not in result.columns
+    assert "relative_AT_dist" not in result.columns
+    assert list(result["class_ph"].isna()) == [False, True, False]
 
-    assert basic_request.products == ["ATL03", "ATL24"]
-    assert basic_request.sources == ["sliderule", "sliderule"]
+    assert basic_request.products == ["ATL03", "ATL09", "ATL24"]
+    assert basic_request.sources == ["sliderule", "sliderule", "sliderule"]
 
     assert basic_request.metadata["ATL03"]["request_type"] == "atl03"
     atl03_nrows = 3
@@ -452,46 +491,183 @@ def test_get_sliderule_data_fetches_and_merges_atl03_and_atl24(
     )
 
 
-def test_rename_atl03_columns_renames_sliderule_columns_to_pipeline_names() -> None:
-    request = DataRequest()
+def test_get_atl24_data_returns_none_when_product_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    basic_request: DataRequest,
+) -> None:
+    basic_request.date_range = ("2018-10-22", "2018-10-26")
 
-    atl03_photons = pd.DataFrame(
-        {
-            "latitude": [70.0, 70.1],
-            "longitude": [-150.0, -150.1],
-            "height": [-2.0, -3.0],
-            "quality_ph": [0, 1],
-            "atl03_cnf": [4, 2],
-            "ref_elevation": [1.1, 1.2],
-            "ref_azimuth": [45.0, 46.0],
-            "x_atc": [100.0, 200.0],
-            "unmapped_column": ["keep", "me"],
-        }
+    def get_empty_atl24(_api: str, _params: dict[str, Any]) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    monkeypatch.setattr(
+        "aok.core.datarequest.sliderule.run",
+        get_empty_atl24,
     )
 
-    renamed = request.rename_atl03_columns(atl03_photons)
+    assert basic_request.get_atl24_data() is None
 
-    expected_columns = {
-        "latitude",
-        "longitude",
-        "photon_height",
-        "quality_ph",
-        "photon_conf",
-        "ref_elevation",
-        "ref_azimuth",
-        "relative_AT_dist",
-        "unmapped_column",
+
+def test_get_sliderule_data_continues_with_atl03_when_atl24_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    basic_request: DataRequest,
+    fake_atl03_photons: pd.DataFrame,
+) -> None:
+    basic_request.date_range = ("2018-10-22", "2018-10-26")
+    basic_request.need_atl24 = True
+    basic_request.get_gebco = False
+
+    def init_sliderule(_url: str) -> None:
+        return None
+
+    def get_fake_atl03():
+        return fake_atl03_photons
+
+    def get_no_atl24():
+        return None
+
+    monkeypatch.setattr(
+        "aok.core.datarequest.sliderule.init",
+        init_sliderule,
+    )
+    monkeypatch.setattr(basic_request, "get_atl03_data", get_fake_atl03)
+    monkeypatch.setattr(basic_request, "get_atl24_data", get_no_atl24)
+
+    photons = basic_request.get_sliderule_data()
+
+    assert photons is fake_atl03_photons
+    assert basic_request.metadata["ATL24"] == {
+        "request_type": "atl24",
+        "status": "unavailable",
+        "n_rows": 0,
+        "columns": [],
     }
+    assert "ATL24" not in basic_request.products
 
-    assert set(renamed.columns) == expected_columns
 
-    assert "height" not in renamed.columns
-    assert "atl03_cnf" not in renamed.columns
-    assert "x_atc" not in renamed.columns
+def test_get_atl03_data_response_requires_geoid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=False,
+    )
+    missing_geoid = pd.DataFrame(
+        {
+            "time_ns": [1],
+            "high_rate/backg_c": [10.0],
+        }
+    )
+    monkeypatch.setattr(request, "get_atl03_data", return_value(missing_geoid))
 
-    assert renamed["photon_height"].tolist() == [-2.0, -3.0]
-    assert renamed["photon_conf"].tolist() == [4, 2]
-    assert renamed["relative_AT_dist"].tolist() == [100.0, 200.0]
+    result = request.get_sliderule_data()
 
-    # Make sure columns not listed in the rename map are preserved.
-    assert renamed["unmapped_column"].tolist() == ["keep", "me"]
+    assert result is missing_geoid
+
+
+def test_get_atl03_data_response_must_not_be_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ATL03 response means no service result or a failed request."""
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=False,
+    )
+    monkeypatch.setattr(request, "get_atl03_data", return_value(pd.DataFrame()))
+
+    with pytest.raises(ValueError, match="ATL03 is required"):
+        request.get_sliderule_data()
+
+
+def test_get_sliderule_data_fails_when_gebco_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=True,
+    )
+    raw_atl03 = pd.DataFrame(
+        {
+            "time_ns": [1],
+            "height": [-1.0],
+            "high_rate/backg_c": [0.1],
+            "spot": [1],
+        }
+    )
+    monkeypatch.setattr(request, "get_atl03_data", return_value(raw_atl03))
+
+    with pytest.raises(ValueError, match="GEBCO sample response is missing"):
+        request.get_sliderule_data()
+
+
+def test_get_sliderule_data_fails_when_gebco_samples_are_all_nan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=True,
+    )
+    raw_atl03 = pd.DataFrame(
+        {
+            "time_ns": [1],
+            "height": [-1.0],
+            "high_rate/backg_c": [0.1],
+            "spot": [1],
+            "gebco.value": [float("nan")],
+        }
+    )
+    monkeypatch.setattr(request, "get_atl03_data", return_value(raw_atl03))
+
+    with pytest.raises(ValueError, match="no usable samples"):
+        request.get_sliderule_data()
+
+
+@pytest.mark.parametrize(
+    ("atl03_as_index", "atl24_as_index"),
+    [(True, True), (True, False), (False, True), (False, False)],
+)
+def test_merge_photons_accepts_time_ns_index_or_column_forms(
+    basic_request: DataRequest,
+    atl03_as_index: bool,
+    atl24_as_index: bool,
+) -> None:
+    atl03 = pd.DataFrame(
+        {"time_ns": [1, 2], "height": [10.0, 20.0], "spot": [1, 1]},
+    )
+    atl24 = pd.DataFrame(
+        {"time_ns": [1, 2], "ortho_h": [-5.0, -6.0], "spot": [1, 1]},
+    )
+    if atl03_as_index:
+        atl03 = atl03.set_index("time_ns")
+    if atl24_as_index:
+        atl24 = atl24.set_index("time_ns")
+
+    merged = basic_request._merge_photons(atl03, atl24)
+
+    assert len(merged) == 2
+    assert list(merged["height"]) == [10.0, 20.0]
+    assert list(merged["ortho_h"]) == [-5.0, -6.0]
+
+
+def test_get_sliderule_data_fails_when_required_ancillary_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = DataRequest(
+        spatial=[-70, 42, -69, 43],
+        date_range=("2024-01-01", "2024-01-02"),
+        need_atl24=False,
+        get_gebco=False,
+    )
+    raw_atl03 = pd.DataFrame({"time_ns": [1], "height": [-1.0]})
+    monkeypatch.setattr(request, "get_atl03_data", return_value(raw_atl03))
+
+    with pytest.raises(ValueError, match="ATL09 background response"):
+        request.get_sliderule_data()

@@ -7,6 +7,8 @@ from typing import Any
 from shapely.geometry import Point
 import yaml
 
+from aok.core.config import normalize_temporal
+
 
 def load_test_sites(path: str = "./test_sites.yaml") -> dict[str, Any]:
     """Load test sites from YAML file.
@@ -150,8 +152,8 @@ def get_temporal_extent(site: dict[str, Any]) -> list[datetime]:
         [check_not_null(site["dates"]["start"]), check_not_null(site["dates"]["end"])]
     ):
         return [
-            datetime.fromisoformat(site["dates"]["start"]),
-            datetime.fromisoformat(site["dates"]["end"]),
+            normalize_temporal(site["dates"]["start"]),
+            normalize_temporal(site["dates"]["end"]),
         ]
     msg = "Missing temporal inputs"
     raise ValueError(msg)
