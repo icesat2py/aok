@@ -63,17 +63,41 @@ def normalize_gebco_samples(
 
 def filter_land_photons(
     photons: pd.DataFrame,
-    land_mask_column: str = "gebco.value",
     *,
     bins_gdf: gpd.GeoDataFrame | None = None,
 ) -> pd.DataFrame:
-    """Mark land photons with ``on_land`` and shorten bin pointers.
+    """Mark land photons using the available ATL24 or GEBCO seabed source.
 
-    GEBCO is positive-down depth, so negative depths are land and non-negative
-    depths are ocean. The source photon table is not copied or row-filtered.
+    ATL24 ``ortho_h`` is preferred when usable. GEBCO positive-down depth is
+    the fallback. The source photon table is not copied or row-filtered.
     """
-    depth = pd.to_numeric(photons[land_mask_column], errors="coerce")
-    photons["on_land"] = depth.lt(0).fillna(False).astype(bool)
+    if "gebco.value" in photons.columns:
+        photons = normalize_gebco_samples(photons)
+
+    land_mask = pd.Series(False, index=photons.index, dtype=bool)
+
+    if "gebco.value" in photons.columns:
+        gebco_depth = pd.to_numeric(photons["gebco.value"], errors="coerce")
+        land_mask = gebco_depth.lt(0).fillna(False).astype(bool)
+
+    if "ortho_h" in photons.columns:
+        atl24_height = pd.to_numeric(photons["ortho_h"], errors="coerce")
+        if "class_ph" in photons.columns:
+            atl24_height = atl24_height.mask(
+                pd.to_numeric(photons["class_ph"], errors="coerce").ne(40),
+                np.nan,
+            )
+        if "low_confidence_flag" in photons.columns:
+            atl24_height = atl24_height.mask(
+                pd.to_numeric(photons["low_confidence_flag"], errors="coerce").ne(0),
+                np.nan,
+            )
+        atl24_land = atl24_height.ge(0)
+        land_mask = (
+            atl24_land.where(atl24_land.notna(), land_mask).fillna(False).astype(bool)
+        )
+
+    photons["on_land"] = land_mask
 
     if bins_gdf is not None:
         on_land = photons["on_land"].to_numpy(dtype=bool)
@@ -84,15 +108,36 @@ def filter_land_photons(
     return photons
 
 
+def ocean_photon_positions(
+    photons: pd.DataFrame,
+) -> tuple[np.ndarray, pd.DataFrame]:
+    """Return canonical ocean positions and the matching ocean-only view."""
+    if "on_land" in photons.columns:
+        ocean_mask = ~photons["on_land"].to_numpy(dtype=bool)
+    else:
+        ocean_mask = np.ones(len(photons), dtype=bool)
+    canonical_positions = np.flatnonzero(ocean_mask)
+    return canonical_positions, photons.iloc[canonical_positions]
+
+
 def assign_along_track_bins(photons: pd.DataFrame, xbin: float) -> pd.DataFrame:
     """Add fixed-width along-track bin indices in meters."""
-    distance = pd.to_numeric(photons["x_atc"], errors="coerce")
-    track_origin = distance.groupby(
-        [photons[column] for column in TRACK_COLUMNS], sort=False
+    photons["along_track_bin_index"] = pd.Series(
+        pd.NA,
+        index=photons.index,
+        dtype="Int64",
+    )
+
+    ocean_positions, ocean_photons = ocean_photon_positions(photons)
+    ocean_distance = pd.to_numeric(ocean_photons["x_atc"], errors="coerce")
+    track_origin = ocean_distance.groupby(
+        [ocean_photons[column] for column in TRACK_COLUMNS], sort=False
     ).transform("min")
-    photons["along_track_bin_index"] = np.floor(
-        (distance - track_origin) / xbin
-    ).astype("Int64")
+    ocean_indices = np.asarray(
+        np.floor((ocean_distance - track_origin) / xbin),
+        dtype=np.int64,
+    )
+    photons.loc[photons.index[ocean_positions], "along_track_bin_index"] = ocean_indices
     return photons
 
 
@@ -139,7 +184,7 @@ def bin_center_point(
     return center_lon, center_lat, Point(center_lon, center_lat)
 
 
-def group_photons_into_along_track_bins(
+def build_along_track_bin_gdf(
     photons: pd.DataFrame,
 ) -> gpd.GeoDataFrame:
     """Create one row per source granule, beam, spot, and along-track bin.
@@ -152,7 +197,8 @@ def group_photons_into_along_track_bins(
     bin_columns = [*TRACK_COLUMNS, "along_track_bin_index"]
     rows: list[dict[str, object]] = []
 
-    grouped = photons.groupby(bin_columns, observed=True, sort=False)
+    canonical_positions, ocean_photons = ocean_photon_positions(photons)
+    grouped = ocean_photons.groupby(bin_columns, observed=True, sort=False)
     for group_key, photon_row_indices in grouped.indices.items():
         bin_key: tuple[object, ...]
         if isinstance(group_key, tuple):
@@ -160,13 +206,15 @@ def group_photons_into_along_track_bins(
         else:
             bin_key = (group_key,)
 
-        bin_photons = photons.iloc[photon_row_indices]
+        bin_photons = ocean_photons.iloc[photon_row_indices]
         center_lon, center_lat, geometry = bin_center_point(bin_photons)
 
         rows.append(
             {
                 **dict(zip(bin_columns, bin_key, strict=True)),
-                "photon_indices": np.asarray(photon_row_indices, dtype=np.intp),
+                "photon_indices": canonical_positions[
+                    np.asarray(photon_row_indices, dtype=np.intp)
+                ],
                 "bin_center_lon": center_lon,
                 "bin_center_lat": center_lat,
                 "geometry": geometry,

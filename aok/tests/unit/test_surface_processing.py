@@ -7,8 +7,8 @@ import pandas as pd
 from aok.core.config import KdConfig
 from aok.core.photon_processing import (
     assign_along_track_bins,
+    build_along_track_bin_gdf,
     filter_land_photons,
-    group_photons_into_along_track_bins,
 )
 from aok.core.surface_processing import (
     SURFACE_HEIGHT_COLUMN,
@@ -46,8 +46,9 @@ def test_bin_grouping_uses_pointer_arrays_without_nested_frames() -> None:
         crs="EPSG:4326",
     )
 
+    photons["on_land"] = [False, False, True, False]
     photons = assign_along_track_bins(photons, 500.0)
-    bins = group_photons_into_along_track_bins(photons)
+    bins = build_along_track_bin_gdf(photons)
 
     assert "photon_indices" in bins.columns
     assert "bin_center_lon" in bins.columns
@@ -56,6 +57,9 @@ def test_bin_grouping_uses_pointer_arrays_without_nested_frames() -> None:
     assert "photons" not in bins.columns
     assert len(bins) == 2
     assert all(isinstance(indices, np.ndarray) for indices in bins["photon_indices"])
+    assert len(photons) == 4
+    assert any(0 in indices for indices in bins["photon_indices"])
+    assert all(2 not in indices for indices in bins["photon_indices"])
 
 
 def test_filter_land_photons_marks_negative_depth_as_on_land() -> None:
@@ -70,6 +74,29 @@ def test_filter_land_photons_marks_negative_depth_as_on_land() -> None:
 
     assert photons["on_land"].tolist() == [True, False, False, False]
     np.testing.assert_array_equal(bins.loc[0, "photon_indices"], [1, 2, 3])
+
+
+def test_filter_land_photons_uses_atl24_then_gebco_fallback() -> None:
+    photons = gpd.GeoDataFrame(
+        {
+            "ortho_h": [-5.0, 1.0, np.nan, np.nan],
+            "gebco.value": [-12.0, -12.0, -12.0, 12.0],
+            "class_ph": [40, 40, 40, 40],
+            "low_confidence_flag": [0, 0, 0, 0],
+        }
+    )
+
+    filter_land_photons(photons)
+
+    assert photons["on_land"].tolist() == [False, True, True, False]
+
+
+def test_filter_land_photons_without_land_source_marks_no_land() -> None:
+    photons = gpd.GeoDataFrame({"time_ns": [1, 2]})
+
+    filter_land_photons(photons)
+
+    assert photons["on_land"].tolist() == [False, False]
 
 
 def test_fit_surface_peaks_returns_height_and_sigma() -> None:

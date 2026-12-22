@@ -19,10 +19,9 @@ from .config import KdConfig, get_args
 from .datarequest import DataRequest
 from .photon_processing import (
     assign_along_track_bins,
+    build_along_track_bin_gdf,
     filter_land_photons,
     geoidal_to_orthometric_ht,
-    group_photons_into_along_track_bins,
-    normalize_gebco_samples,
 )
 from .solar_background import (
     estimate_solar_background,
@@ -70,15 +69,11 @@ class AOKPipeline:
         """Run ordered stages and return the photon and bin GeoDataFrames."""
         gdf = photons
 
-        if "gebco.value" in gdf.columns:
-            gdf = normalize_gebco_samples(gdf)
-
         gdf = geoidal_to_orthometric_ht(gdf)
-        gdf = assign_along_track_bins(gdf, float(self.args.horizontal_res))
-        bins_gdf = group_photons_into_along_track_bins(gdf)
+        gdf = filter_land_photons(gdf)
 
-        if "gebco.value" in gdf.columns:
-            gdf = filter_land_photons(gdf, bins_gdf=bins_gdf)
+        gdf = assign_along_track_bins(gdf, float(self.args.horizontal_res))
+        bins_gdf = build_along_track_bin_gdf(gdf)
 
         if self.args.solar_bg_filter:
             gdf = estimate_solar_background(gdf)
