@@ -160,71 +160,63 @@ def remove_surface_and_wave_photons(
     *,
     bins_gdf: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Remove photons within the configured surface/wave exclusion layer."""
+    """Mark photons within the surface/wave exclusion layer.
+
+    ``surface_wave_keep`` is false for photons that should be excluded. The
+    source photon table is not copied or row-filtered. If ``bins_gdf`` is
+    supplied, each ``photon_indices`` array is shortened to contain only
+    retained positions.
+    """
     required = {*ALONG_TRACK_COLUMNS, SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN}
     missing = required.difference(surface_peaks.columns)
     if missing:
         msg = f"Surface peaks are missing fields: {sorted(missing)}"
         raise ValueError(msg)
 
-    columns = [*ALONG_TRACK_COLUMNS, SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN]
-    filtered = photons
-    missing_surface_columns = {
-        SURFACE_HEIGHT_COLUMN,
-        SURFACE_SIGMA_COLUMN,
-    }.difference(filtered.columns)
-    if missing_surface_columns:
-        filtered = filtered.drop(
-            columns=[
-                column
-                for column in (SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN)
-                if column in filtered.columns
-            ],
-            errors="ignore",
-        )
-        filtered = filtered.merge(
-            surface_peaks[columns],
-            on=list(ALONG_TRACK_COLUMNS),
-            how="left",
-            validate="many_to_one",
-        )
-    surface = pd.to_numeric(filtered[SURFACE_HEIGHT_COLUMN], errors="coerce")
-    sigma = pd.to_numeric(filtered[SURFACE_SIGMA_COLUMN], errors="coerce")
-    height = pd.to_numeric(filtered["orthometric_height_m"], errors="coerce")
+    peak_lookup = surface_peaks.set_index(list(ALONG_TRACK_COLUMNS))
+    if peak_lookup.index.has_duplicates:
+        msg = "Surface peaks must contain one row per along-track bin."
+        raise ValueError(msg)
 
+    photon_keys = pd.MultiIndex.from_arrays(
+        [photons[column].to_numpy() for column in ALONG_TRACK_COLUMNS],
+        names=list(ALONG_TRACK_COLUMNS),
+    )
+    peak_positions = peak_lookup.index.get_indexer(photon_keys)
+
+    surface = np.full(len(photons), np.nan, dtype=np.float64)
+    sigma = np.full(len(photons), np.nan, dtype=np.float64)
+    matched = peak_positions >= 0
+    if np.any(matched):
+        surface[matched] = pd.to_numeric(
+            peak_lookup.iloc[peak_positions[matched]][SURFACE_HEIGHT_COLUMN],
+            errors="coerce",
+        ).to_numpy(dtype=np.float64)
+        sigma[matched] = pd.to_numeric(
+            peak_lookup.iloc[peak_positions[matched]][SURFACE_SIGMA_COLUMN],
+            errors="coerce",
+        ).to_numpy(dtype=np.float64)
+
+    height = pd.to_numeric(photons["orthometric_height_m"], errors="coerce").to_numpy(
+        dtype=np.float64
+    )
     trim_depth = np.maximum(2.0 * sigma, config.surface_wave_trim_min_m)
     trim_depth = np.where(
         np.isfinite(trim_depth),
         trim_depth,
         config.surface_wave_trim_min_m,
     )
-    keep = (height < surface - trim_depth) & np.isfinite(surface)
+    keep = np.isfinite(height) & np.isfinite(surface) & (height < surface - trim_depth)
+    photons["surface_wave_keep"] = keep
 
     if bins_gdf is not None:
-        filtered_bins = bins_gdf
-        peak_lookup = surface_peaks.set_index(list(ALONG_TRACK_COLUMNS))[
-            [SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN]
-        ]
-        for position, row in filtered_bins.iterrows():
-            key = tuple(row[column] for column in ALONG_TRACK_COLUMNS)
-            if key not in peak_lookup.index:
-                continue
-            surface_height, surface_sigma = peak_lookup.loc[key]
-            indices = np.asarray(row["photon_indices"], dtype=np.intp)
-            heights = pd.to_numeric(
-                photons.iloc[indices]["orthometric_height_m"], errors="coerce"
-            ).to_numpy(dtype=np.float64)
-            sigma_value = float(surface_sigma)
-            trim_depth = max(2.0 * sigma_value, config.surface_wave_trim_min_m)
-            bin_keep = (
-                np.isfinite(heights)
-                & np.isfinite(surface_height)
-                & (heights < float(surface_height) - trim_depth)
-            )
-            filtered_bins.loc[position, "photon_indices"] = indices[bin_keep]
-        return filtered_bins
+        keep_values = photons["surface_wave_keep"].to_numpy(dtype=bool)
+        for position, photon_indices in enumerate(bins_gdf["photon_indices"]):
+            indices = np.asarray(photon_indices, dtype=np.intp)
+            bins_gdf.loc[position, "photon_indices"] = indices[keep_values[indices]]
+        return bins_gdf
 
-    return filtered.loc[keep]
+    return photons
 
 
 def _water_refractive_index(config: KdConfig) -> tuple[float, float]:

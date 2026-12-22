@@ -12,6 +12,8 @@ import pandas as pd
 from scipy.spatial import ConvexHull
 from shapely.geometry import Polygon
 
+# srcid identifies the source ATL03 granule; SlideRule exposes its mapping
+# in the GeoDataFrame metadata at gdf.attrs["meta"]["srctbl"].
 TRACK_COLUMNS = ("srcid", "gt", "spot")
 MIN_CONVEX_HULL_POINTS = 3
 
@@ -64,13 +66,24 @@ def normalize_gebco_samples(
 def filter_land_photons(
     photons: pd.DataFrame,
     land_mask_column: str = "gebco.value",
+    *,
+    bins_gdf: gpd.GeoDataFrame | None = None,
 ) -> pd.DataFrame:
-    """Keep ocean photons using a negative-water-depth mask column.
+    """Mark ocean photons with ``land_keep`` and, if supplied, shorten
+    ``bins_gdf.photon_indices`` to exclude land photons.
 
-    The default GEBCO convention is supported by
-    ``aok/tests/integration/kd_ref.csv``.
+    The source photon table is not copied or row-filtered.
     """
-    return photons.loc[photons[land_mask_column].lt(0)]
+    keep = pd.to_numeric(photons[land_mask_column], errors="coerce").lt(0)
+    photons["land_keep"] = keep.fillna(False).astype(bool)
+
+    if bins_gdf is not None:
+        keep_values = photons["land_keep"].to_numpy(dtype=bool)
+        for position, photon_indices in enumerate(bins_gdf["photon_indices"]):
+            indices = np.asarray(photon_indices, dtype=np.intp)
+            bins_gdf.loc[position, "photon_indices"] = indices[keep_values[indices]]
+
+    return photons
 
 
 def assign_along_track_bins(photons: pd.DataFrame, xbin: float) -> pd.DataFrame:
@@ -143,7 +156,13 @@ def legacy_lat_height_convex_hull(
 def group_photons_into_along_track_bins(
     photons: pd.DataFrame,
 ) -> gpd.GeoDataFrame:
-    """Create one bin-level GeoDataFrame row per track and along-track bin."""
+    """Create one row per source granule, beam, spot, and along-track bin.
+
+    ``srcid`` identifies the source ATL03 granule, while ``gt`` and ``spot``
+    identify the beam. ``along_track_bin_index`` identifies the fixed-width
+    bin within that source/beam/spot track. ``photon_indices`` links a row back
+    to the exact positions in ``photons``; it is the direct bin-to-photon reference.
+    """
     bin_columns = [
         *TRACK_COLUMNS,
         "along_track_bin_index",

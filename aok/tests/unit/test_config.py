@@ -1,12 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
 import pytest
 
-from aok.core.config import KdConfig, check_config_values, get_args
+from aok.core.config import (
+    KdConfig,
+    check_config_values,
+    get_args,
+    normalize_temporal,
+)
+from aok.core.test_site_utils import get_temporal_extent
 
 
 def test_get_args_loads_active_source_and_quality_contract() -> None:
@@ -20,6 +26,31 @@ def test_get_args_loads_active_source_and_quality_contract() -> None:
     assert config.minimum_breakpoint_depth_m == 5.0
     assert config.minimum_decay_zone_bins == 8
     assert isinstance(config.output_path, Path)
+
+
+def test_kd_config_normalizes_supported_temporal_types() -> None:
+    config = KdConfig(temporal=[date(2025, 8, 21), "2025-08-22T18:45:00Z"]).normalize()
+
+    assert config.temporal == [
+        datetime(2025, 8, 21),
+        datetime(2025, 8, 22, 18, 45, tzinfo=UTC),
+    ]
+
+
+def test_test_site_and_config_share_temporal_normalization() -> None:
+    site = {
+        "dates": {
+            "start": "2025-08-21",
+            "end": "2025-08-22T18:45:00Z",
+        }
+    }
+
+    expected = [
+        normalize_temporal(site["dates"]["start"]),
+        normalize_temporal(site["dates"]["end"]),
+    ]
+
+    assert get_temporal_extent(site) == expected
 
 
 def test_kd_config_rejects_unknown_beam_strength() -> None:
@@ -38,13 +69,6 @@ def test_get_args_rejects_unknown_yaml_keys(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Unknown config keys: unexpected_setting"):
         get_args(config_path)
-
-
-def test_kd_config_rejects_missing_required_source_settings(tmp_path: Path) -> None:
-    config = KdConfig()
-
-    assert config.spatial
-    assert config.temporal
 
 
 def test_config_rejects_invalid_histogram_and_kd_bounds() -> None:

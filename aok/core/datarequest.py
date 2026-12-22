@@ -1,5 +1,6 @@
 # pyright: reportMissingImports=false
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 import logging
 from pathlib import Path
 from typing import Any
@@ -88,7 +89,7 @@ class DataRequest:
     """
 
     spatial: Any | None = None
-    date_range: tuple[str, str] | None = None
+    date_range: tuple[str | date | datetime, str | date | datetime] | None = None
     time_range: tuple[str, str] | None = None
     beams: str | None = None
 
@@ -151,17 +152,43 @@ class DataRequest:
             msg = "date_range is required."
             raise ValueError(msg)
 
-        start_date, end_date = self.date_range
+        start_value, end_value = self.date_range
 
-        start_time = "00:00:00"
-        end_time = "23:59:59"
+        def parse_bound(value: str | date | datetime) -> tuple[datetime, bool]:
+            if isinstance(value, datetime):
+                return value, True
+            if isinstance(value, date):
+                return datetime.combine(value, datetime.min.time()), False
+
+            text = str(value).strip()
+            if text.endswith("Z"):
+                text = f"{text[:-1]}+00:00"
+            parsed = datetime.fromisoformat(text)
+            has_explicit_time = "T" in text or " " in text
+            return parsed, has_explicit_time
+
+        def format_bound(value: datetime) -> str:
+            if value.tzinfo is not None:
+                value = value.astimezone(UTC).replace(tzinfo=None)
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        start, start_has_time = parse_bound(start_value)
+        end, end_has_time = parse_bound(end_value)
 
         if self.time_range is not None:
             start_time, end_time = self.time_range
+            start_time_value = datetime.strptime(start_time, "%H:%M:%S").time()
+            end_time_value = datetime.strptime(end_time, "%H:%M:%S").time()
+            start = datetime.combine(start.date(), start_time_value)
+            end = datetime.combine(end.date(), end_time_value)
+        else:
+            if not start_has_time:
+                start = datetime.combine(start.date(), datetime.min.time())
+            if not end_has_time:
+                end_time_value = datetime.max.time().replace(microsecond=0)
+                end = datetime.combine(end.date(), end_time_value)
 
-        t0 = f"{start_date}T{start_time}Z"
-        t1 = f"{end_date}T{end_time}Z"
-        return t0, t1
+        return format_bound(start), format_bound(end)
 
     def build_atl03_params(self) -> dict[str, Any]:
         """
@@ -231,7 +258,7 @@ class DataRequest:
         params.update(atl03_bckgrd_atlas)
 
         atl03_geophys_corr = {
-            "atl03_cor_fields": ["geoid"],
+            "atl03_corr_fields": ["geoid"],
         }  # height above WGS-84 ref ellipsoid
 
         params.update(atl03_geophys_corr)
@@ -321,13 +348,21 @@ class DataRequest:
         product: str,
         frame: pd.DataFrame,
         fields: set[str],
-    ) -> None:
+    ) -> list[str] | None:
+        """Warn about missing fields and return their sorted names, or None."""
         missing = fields.difference(frame.columns)
         if "time_ns" in missing and frame.index.name == "time_ns":
             missing.remove("time_ns")
-        if missing:
-            msg = f"{product} response is missing required fields: {sorted(missing)}"
-            raise ValueError(msg)
+
+        sorted_missing = sorted(missing)
+        if sorted_missing:
+            logger.warning(
+                "%s response is missing required fields: %s",
+                product,
+                sorted_missing,
+            )
+            return sorted_missing
+        return None
 
     def _merge_photons(
         self,
@@ -468,7 +503,8 @@ class DataRequest:
             if atl03_photons is None or atl03_photons.empty:
                 msg = "ATL03 is required but SlideRule returned no data."
                 raise ValueError(msg)
-            self._require_fields("ATL03", atl03_photons, {"time_ns"})
+            # TODO why are there two calls here, with atl03_photons in each?
+            self._require_fields("ATL03", atl03_photons, {"time_ns", "geoid"})
             self._require_fields(
                 "ATL09 background",
                 atl03_photons,

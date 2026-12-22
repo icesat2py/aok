@@ -1,4 +1,5 @@
 REQUIRED_ATL03_COLUMNS = {
+    "geoid",
     "segment_ph_cnt",
     "ref_azimuth",
     "segment_dist_x",

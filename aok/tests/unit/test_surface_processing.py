@@ -5,6 +5,10 @@ import numpy as np
 import pandas as pd
 
 from aok.core.config import KdConfig
+from aok.core.photon_processing import (
+    assign_along_track_bins,
+    group_photons_into_along_track_bins,
+)
 from aok.core.surface_processing import (
     SURFACE_HEIGHT_COLUMN,
     SURFACE_SIGMA_COLUMN,
@@ -29,11 +33,6 @@ def make_surface_peaks() -> pd.DataFrame:
 
 
 def test_bin_grouping_uses_pointer_arrays_without_nested_frames() -> None:
-    from aok.core.photon_processing import (
-        assign_along_track_bins,
-        group_photons_into_along_track_bins,
-    )
-
     photons = gpd.GeoDataFrame(
         {
             "srcid": [1, 1, 1, 1],
@@ -106,8 +105,41 @@ def test_depth_and_surface_wave_trim_are_separate_steps() -> None:
         make_surface_peaks(),
         KdConfig(),
     )
-    assert len(filtered) == 1
-    assert filtered.iloc[0]["orthometric_height_m"] == -2.0
+    assert len(filtered) == 3
+    assert filtered["surface_wave_keep"].sum() == 1
+    assert bool(filtered.loc[2, "surface_wave_keep"])
+
+
+def test_surface_wave_filter_updates_bin_pointers_without_copying_photons() -> None:
+    photons = gpd.GeoDataFrame(
+        {
+            "srcid": [1, 1, 1],
+            "gt": [10, 10, 10],
+            "spot": [1, 1, 1],
+            "along_track_bin_index": [0, 0, 0],
+            "orthometric_height_m": [0.5, -0.5, -2.0],
+        }
+    )
+    original_indices = photons.index.copy()
+    bins = gpd.GeoDataFrame({"photon_indices": [np.arange(3, dtype=np.intp)]})
+    bins = bins.assign(
+        srcid=1,
+        gt=10,
+        spot=1,
+        along_track_bin_index=0,
+    )
+
+    result_bins = remove_surface_and_wave_photons(
+        photons,
+        make_surface_peaks(),
+        KdConfig(),
+        bins_gdf=bins,
+    )
+
+    assert len(photons) == 3
+    assert photons.index.equals(original_indices)
+    assert photons["surface_wave_keep"].sum() == 1
+    np.testing.assert_array_equal(result_bins.loc[0, "photon_indices"], [2])
 
 
 def test_refraction_correction_preserves_pre_refraction_height() -> None:

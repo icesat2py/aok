@@ -78,14 +78,30 @@ def estimate_solar_background(
     return photons
 
 
+def _resolve_signal_confidence_column(photons: pd.DataFrame) -> str:
+    if "atl03_cnf" in photons.columns:
+        return "atl03_cnf"
+    if "photon_conf" in photons.columns:
+        return "photon_conf"
+    msg = "Solar background filtering requires a signal confidence column."
+    raise ValueError(msg)
+
+
+def _shorten_solar_bin_pointers(
+    bins_gdf: pd.DataFrame,
+    keep_values: np.ndarray,
+) -> pd.DataFrame:
+    for position, photon_indices in enumerate(bins_gdf["photon_indices"]):
+        indices = np.asarray(photon_indices, dtype=np.intp)
+        bins_gdf.loc[position, "photon_indices"] = indices[keep_values[indices]]
+    return bins_gdf
+
+
 def filter_solar_background_photons(
     photons: pd.DataFrame,
     config: KdConfig,
     *,
     bins_gdf: pd.DataFrame | None = None,
-    solar_elevation_column: str = "solar_elevation",
-    background_rate_column: str = "background_rate",
-    signal_confidence_column: str = "atl03_cnf",
 ) -> pd.DataFrame:
     """Remove noisy daytime photons unless confidence meets the threshold.
 
@@ -95,23 +111,18 @@ def filter_solar_background_photons(
     """
     required = {
         "expected_solar_background",
-        solar_elevation_column,
-        background_rate_column,
+        "solar_elevation",
+        "background_rate",
     }
-    if signal_confidence_column not in photons.columns:
-        if "photon_conf" in photons.columns:
-            signal_confidence_column = "photon_conf"
-        else:
-            msg = "Solar background filtering requires a signal confidence column."
-            raise ValueError(msg)
+    signal_confidence_column = _resolve_signal_confidence_column(photons)
     required.add(signal_confidence_column)
     missing = required.difference(photons.columns)
     if missing:
         msg = f"Solar background filtering requires columns: {sorted(missing)}"
         raise ValueError(msg)
 
-    solar_elevation = pd.to_numeric(photons[solar_elevation_column], errors="coerce")
-    background_rate = pd.to_numeric(photons[background_rate_column], errors="coerce")
+    solar_elevation = pd.to_numeric(photons["solar_elevation"], errors="coerce")
+    background_rate = pd.to_numeric(photons["background_rate"], errors="coerce")
     expected_background = pd.to_numeric(
         photons["expected_solar_background"], errors="coerce"
     )
@@ -124,13 +135,10 @@ def filter_solar_background_photons(
         & (background_rate >= expected_background * config.solar_bg_noise_multiplier)
     )
     keep = (~noisy) | (confidence >= config.solar_bg_min_signal_conf)
+    photons["solar_background_keep"] = keep.fillna(False).astype(bool)
 
     if bins_gdf is not None:
-        filtered_bins = bins_gdf
-        for position, photon_indices in enumerate(filtered_bins["photon_indices"]):
-            indices = np.asarray(photon_indices, dtype=np.intp)
-            indices = indices[keep.to_numpy(dtype=bool)[indices]]
-            filtered_bins.loc[position, "photon_indices"] = indices
-        return filtered_bins
+        keep_values = photons["solar_background_keep"].to_numpy(dtype=bool)
+        return _shorten_solar_bin_pointers(bins_gdf, keep_values)
 
-    return photons.loc[keep]
+    return photons

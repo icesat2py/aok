@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,6 +26,19 @@ HISTOGRAM_REFERENCE_ERROR = (
     "histogram_quality_reference_max_m must exceed reference_min_m"
 )
 MAXIMUM_KD_ERROR = "maximum_kd must exceed minimum_kd"
+
+
+def normalize_temporal(value: str | date | datetime) -> datetime:
+    """Normalize a date or ISO timestamp to a datetime object."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime.combine(value, datetime.min.time())
+
+    iso_value = str(value).strip()
+    if iso_value.endswith("Z"):
+        iso_value = f"{iso_value[:-1]}+00:00"
+    return datetime.fromisoformat(iso_value)
 
 
 class KdConfig(BaseModel):
@@ -73,8 +86,11 @@ class KdConfig(BaseModel):
     spatial: list[float] = Field(
         default_factory=lambda: [-150.622053, 61.045382, -150.361757, 61.171146]
     )
-    temporal: list[str | datetime] = Field(
-        default_factory=lambda: ["2025-08-21", "2025-08-22"]
+    temporal: list[datetime] = Field(
+        default_factory=lambda: [
+            datetime(2025, 8, 21),
+            datetime(2025, 8, 22),
+        ]
     )
     atl03_version: str | None = None
     atl24_version: str | None = None
@@ -91,12 +107,7 @@ class KdConfig(BaseModel):
         if isinstance(self.output_path, str):
             self.output_path = Path(self.output_path)
         if len(self.temporal) == TEMPORAL_RANGE_LENGTH:
-            self.temporal = [
-                datetime.fromisoformat(str(item))
-                if not isinstance(item, datetime)
-                else item
-                for item in self.temporal
-            ]
+            self.temporal = [normalize_temporal(item) for item in self.temporal]
         return self
 
 

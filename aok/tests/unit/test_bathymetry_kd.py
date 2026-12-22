@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from aok.core.bathymetry import apply_seabed_filter, histogram_quality_gate
+from aok.core.bathymetry import (
+    apply_seabed_filter,
+    apply_seabed_filter_bins,
+    histogram_quality_gate,
+)
 from aok.core.calculate_kdph import CalculateKdph
 from aok.core.config import KdConfig
 from aok.core.surface_processing import SURFACE_HEIGHT_COLUMN, SURFACE_SIGMA_COLUMN
@@ -55,6 +60,15 @@ def test_seabed_filter_rejects_shallow_bin_and_removes_below_floor() -> None:
 
     assert kept.empty
     assert diagnostics.iloc[0]["seabed_reason"] == "shallow_seabed"
+
+
+def test_apply_seabed_filter_bins_rejects_missing_seabed_sources() -> None:
+    photons = track_row(3)
+    photons["orthometric_height_m"] = [-1.0, -3.0, -8.0]
+    bins = pd.DataFrame({"photon_indices": [np.arange(3, dtype=np.intp)]})
+
+    with pytest.raises(ValueError, match="Neither usable ATL24 bathymetry"):
+        apply_seabed_filter_bins(photons, bins, KdConfig())
 
 
 def test_decay_zone_and_breakpoint_fit_returns_statistics() -> None:

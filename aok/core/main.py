@@ -8,6 +8,7 @@ from typing import Any
 
 import geopandas as gpd
 import pandas as pd
+from pydantic import BaseModel
 
 from .bathymetry import (
     apply_seabed_filter_bins,
@@ -46,6 +47,8 @@ class AOKPipeline:
     def __init__(self, args: KdConfig | dict[str, Any] | str | Path):
         if isinstance(args, KdConfig):
             self.args = args
+        elif isinstance(args, BaseModel) and args.__class__.__name__ == "KdConfig":
+            self.args = KdConfig.model_validate(args.model_dump(mode="python"))
         elif isinstance(args, (str, Path)):
             self.args = get_args(args)
         elif isinstance(args, dict):
@@ -63,17 +66,19 @@ class AOKPipeline:
 
         self.kdph = CalculateKdph(self.args)
 
-    def process(self, photons: pd.DataFrame) -> dict[str, Any]:
+    def process(self, photons: pd.DataFrame) -> pd.DataFrame:
         """Run ordered stages and return the photon and bin GeoDataFrames."""
         gdf = photons
 
         if "gebco.value" in gdf.columns:
             gdf = normalize_gebco_samples(gdf)
-            gdf = filter_land_photons(gdf)
 
         gdf = geoidal_to_orthometric_ht(gdf)
         gdf = assign_along_track_bins(gdf, float(self.args.horizontal_res))
         bins_gdf = group_photons_into_along_track_bins(gdf)
+
+        if "gebco.value" in gdf.columns:
+            gdf = filter_land_photons(gdf, bins_gdf=bins_gdf)
 
         if self.args.solar_bg_filter:
             gdf = estimate_solar_background(gdf)
@@ -121,18 +126,17 @@ class AOKPipeline:
 
         bins_gdf = apply_seabed_filter_bins(gdf, bins_gdf, self.args)
 
-        bins_gdf = self.kdph.fit_bins(
+        return self.kdph.fit_bins(
             gdf,
             surface_peaks,
             bins_gdf=bins_gdf,
         )
 
-        return {
-            "photons_gdf": gdf,
-            "bins_gdf": bins_gdf,
-        }
-
-    def write_outputs(self, result: dict[str, Any]) -> dict[str, str]:
+    def write_outputs(
+        self,
+        result: dict[str, Any],
+        photons: pd.DataFrame | None = None,
+    ) -> dict[str, str]:
         """Write notebook/CLI products and return their paths."""
         output_dir = Path(self.output_path)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -142,9 +146,8 @@ class AOKPipeline:
         metadata_path = output_dir / "run_metadata.json"
 
         result["bins_gdf"].to_csv(bins_path, index=False)
-        photons_gdf = result["photons_gdf"]
-        if isinstance(photons_gdf, pd.DataFrame):
-            photons_gdf.to_csv(photons_path, index=False)
+        if isinstance(photons, pd.DataFrame):
+            photons.to_csv(photons_path, index=False)
         else:
             pd.DataFrame().to_csv(photons_path, index=False)
 
@@ -160,7 +163,7 @@ class AOKPipeline:
         )
         return {
             "bins_gdf": str(bins_path),
-            "photons_gdf": str(photons_path),
+            "photon_table": str(photons_path),
             "metadata": str(metadata_path),
         }
 
@@ -179,8 +182,8 @@ class AOKPipeline:
         request = DataRequest(
             spatial=polygon,
             date_range=(
-                str(self.args.temporal[0])[:10],
-                str(self.args.temporal[1])[:10],
+                self.args.temporal[0],
+                self.args.temporal[1],
             ),
             need_atl03=True,
             need_atl24=True,
@@ -192,13 +195,10 @@ class AOKPipeline:
         acquired = request.get_sliderule_data()
         photons = acquired.photons if isinstance(acquired, DataRequest) else acquired
 
-        processed = (
+        bins_gdf = (
             self.process(photons)
             if isinstance(photons, pd.DataFrame) and not photons.empty
-            else {
-                "photons_gdf": photons,
-                "bins_gdf": gpd.GeoDataFrame(),
-            }
+            else gpd.GeoDataFrame()
         )
 
         result = {
@@ -207,10 +207,9 @@ class AOKPipeline:
             "products": request.products,
             "sources": request.sources,
             "metadata": request.metadata,
-            "photons_gdf": processed["photons_gdf"],
-            "bins_gdf": processed["bins_gdf"],
+            "bins_gdf": bins_gdf,
         }
-        result["output_files"] = self.write_outputs(result)
+        result["output_files"] = self.write_outputs(result, photons)
         return result
 
 

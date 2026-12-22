@@ -32,8 +32,9 @@ def test_solar_background_filter_reuses_confidence_exception() -> None:
         KdConfig(),
     )
 
-    assert len(filtered) == 11
-    assert 10 not in filtered.index
+    assert len(filtered) == 12
+    assert filtered["solar_background_keep"].sum() == 11
+    assert not bool(filtered.loc[10, "solar_background_keep"])
     assert 11 in filtered.index
 
 

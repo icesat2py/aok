@@ -255,6 +255,45 @@ def histogram_quality_gate_bins(
     return result
 
 
+def _filtered_atl24_seabed(frame: pd.DataFrame) -> pd.Series:
+    seabed = pd.to_numeric(frame[ATL24_SEABED_COLUMN], errors="coerce")
+    if "class_ph" in frame.columns:
+        seabed = seabed.mask(
+            pd.to_numeric(frame["class_ph"], errors="coerce").ne(40),
+            np.nan,
+        )
+    if "low_confidence_flag" in frame.columns:
+        seabed = seabed.mask(
+            pd.to_numeric(frame["low_confidence_flag"], errors="coerce").ne(0),
+            np.nan,
+        )
+    return seabed
+
+
+def _usable_seabed_available(photons: pd.DataFrame) -> bool:
+    if ATL24_SEABED_COLUMN in photons.columns:
+        atl24 = _filtered_atl24_seabed(photons)
+        if atl24.notna().any():
+            return True
+
+    if GEBCO_COLUMN in photons.columns:
+        gebco = pd.to_numeric(photons[GEBCO_COLUMN], errors="coerce")
+        if gebco.le(0.0).fillna(False).any():
+            return True
+
+    return False
+
+
+def _bin_seabed(frame: pd.DataFrame) -> pd.Series:
+    seabed = pd.Series(np.nan, index=frame.index, dtype=np.float64)
+    if ATL24_SEABED_COLUMN in frame.columns:
+        seabed = _filtered_atl24_seabed(frame)
+    if GEBCO_COLUMN in frame.columns:
+        gebco = pd.to_numeric(frame[GEBCO_COLUMN], errors="coerce")
+        seabed = seabed.fillna(gebco.where(gebco <= 0.0))
+    return seabed
+
+
 def apply_seabed_filter_bins(
     photons: pd.DataFrame,
     bins_gdf: pd.DataFrame,
@@ -267,6 +306,10 @@ def apply_seabed_filter_bins(
         msg = f"Seabed filtering requires: {sorted(missing)}"
         raise ValueError(msg)
 
+    if not _usable_seabed_available(photons):
+        msg = "Neither usable ATL24 bathymetry nor GEBCO seabed is available"
+        raise ValueError(msg)
+
     result = bins_gdf
     for position, row in result.iterrows():
         indices = np.asarray(row["photon_indices"], dtype=np.intp)
@@ -277,27 +320,7 @@ def apply_seabed_filter_bins(
             continue
 
         bin_photons = photons.iloc[indices]
-        seabed = pd.Series(np.nan, index=bin_photons.index, dtype=np.float64)
-
-        if ATL24_SEABED_COLUMN in bin_photons.columns:
-            atl24 = pd.to_numeric(bin_photons[ATL24_SEABED_COLUMN], errors="coerce")
-            if "class_ph" in bin_photons.columns:
-                atl24 = atl24.mask(
-                    pd.to_numeric(bin_photons["class_ph"], errors="coerce").ne(40),
-                    np.nan,
-                )
-            if "low_confidence_flag" in bin_photons.columns:
-                atl24 = atl24.mask(
-                    pd.to_numeric(
-                        bin_photons["low_confidence_flag"], errors="coerce"
-                    ).ne(0),
-                    np.nan,
-                )
-            seabed = atl24
-
-        if GEBCO_COLUMN in bin_photons.columns:
-            gebco = pd.to_numeric(bin_photons[GEBCO_COLUMN], errors="coerce")
-            seabed = seabed.fillna(gebco.where(gebco <= 0.0))
+        seabed = _bin_seabed(bin_photons)
 
         seabed_depth = seabed.median(skipna=True)
         depth_m = float(-seabed_depth) if pd.notna(seabed_depth) else float("nan")
