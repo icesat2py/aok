@@ -49,8 +49,9 @@ def test_bin_grouping_uses_pointer_arrays_without_nested_frames() -> None:
     bins = group_photons_into_along_track_bins(photons)
 
     assert "photon_indices" in bins.columns
-    assert "convex_hull_area" in bins.columns
-    assert "convex_hull_points" in bins.columns
+    assert "bin_center_lon" in bins.columns
+    assert "bin_center_lat" in bins.columns
+    assert "geometry" in bins.columns
     assert "photons" not in bins.columns
     assert len(bins) == 2
     assert all(isinstance(indices, np.ndarray) for indices in bins["photon_indices"])
@@ -74,7 +75,6 @@ def test_fit_surface_peaks_returns_height_and_sigma() -> None:
             "gt": [10],
             "spot": [1],
             "along_track_bin_index": [0],
-            "along_track_bin_start_m": [0.0],
             "photon_indices": [np.arange(200, dtype=np.intp)],
         }
     )

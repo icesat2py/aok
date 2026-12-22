@@ -71,7 +71,7 @@ def fit_surface_peaks(
     Reuses the legacy adaptive sea-surface fit. Returns one row per
     along-track bin with fitted surface height and sigma.
     """
-    required = {"along_track_bin_index", "along_track_bin_start_m", *TRACK_COLUMNS}
+    required = {"along_track_bin_index", *TRACK_COLUMNS}
     missing = required.difference(along_track_bins.columns)
     if missing:
         msg = f"Along-track bins are missing fields: {sorted(missing)}"
@@ -88,7 +88,6 @@ def fit_surface_peaks(
     bin_columns = [
         *TRACK_COLUMNS,
         "along_track_bin_index",
-        "along_track_bin_start_m",
     ]
     for _position, row in along_track_bins.iterrows():
         bin_key = tuple(row[column] for column in bin_columns)
