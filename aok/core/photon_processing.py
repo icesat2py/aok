@@ -67,19 +67,19 @@ def filter_land_photons(
     *,
     bins_gdf: gpd.GeoDataFrame | None = None,
 ) -> pd.DataFrame:
-    """Mark ocean photons with ``land_keep`` and, if supplied, shorten
-    ``bins_gdf.photon_indices`` to exclude land photons.
+    """Mark land photons with ``on_land`` and shorten bin pointers.
 
-    The source photon table is not copied or row-filtered.
+    GEBCO is positive-down depth, so negative depths are land and non-negative
+    depths are ocean. The source photon table is not copied or row-filtered.
     """
-    keep = pd.to_numeric(photons[land_mask_column], errors="coerce").lt(0)
-    photons["land_keep"] = keep.fillna(False).astype(bool)
+    depth = pd.to_numeric(photons[land_mask_column], errors="coerce")
+    photons["on_land"] = depth.lt(0).fillna(False).astype(bool)
 
     if bins_gdf is not None:
-        keep_values = photons["land_keep"].to_numpy(dtype=bool)
+        on_land = photons["on_land"].to_numpy(dtype=bool)
         for position, photon_indices in enumerate(bins_gdf["photon_indices"]):
             indices = np.asarray(photon_indices, dtype=np.intp)
-            bins_gdf.loc[position, "photon_indices"] = indices[keep_values[indices]]
+            bins_gdf.loc[position, "photon_indices"] = indices[~on_land[indices]]
 
     return photons
 

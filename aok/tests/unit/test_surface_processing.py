@@ -7,6 +7,7 @@ import pandas as pd
 from aok.core.config import KdConfig
 from aok.core.photon_processing import (
     assign_along_track_bins,
+    filter_land_photons,
     group_photons_into_along_track_bins,
 )
 from aok.core.surface_processing import (
@@ -55,6 +56,20 @@ def test_bin_grouping_uses_pointer_arrays_without_nested_frames() -> None:
     assert "photons" not in bins.columns
     assert len(bins) == 2
     assert all(isinstance(indices, np.ndarray) for indices in bins["photon_indices"])
+
+
+def test_filter_land_photons_marks_negative_depth_as_on_land() -> None:
+    photons = gpd.GeoDataFrame(
+        {
+            "gebco.value": [-12.5, 0.0, 1.0, np.nan],
+        }
+    )
+    bins = gpd.GeoDataFrame({"photon_indices": [np.arange(4, dtype=np.intp)]})
+
+    filter_land_photons(photons, bins_gdf=bins)
+
+    assert photons["on_land"].tolist() == [True, False, False, False]
+    np.testing.assert_array_equal(bins.loc[0, "photon_indices"], [1, 2, 3])
 
 
 def test_fit_surface_peaks_returns_height_and_sigma() -> None:
